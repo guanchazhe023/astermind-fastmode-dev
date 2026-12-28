@@ -300,7 +300,12 @@ class ServingScheduler:
                 graphs = self.table_graphs
                 plan = graphs.lookup(step, prompt_lengths) if graphs is not None else None
                 if plan is None:
-                    plan = prepare_scheduled_step(self.execution, step, source_prompt_lengths=prompt_lengths)
+                    owners = None
+                    if getattr(self.execution, "sysprism_detail", None) is not None:
+                        owners = {(p.pool_name, p.rank): p.satellite_id
+                                  for p in self.batch_executor.placements.values()}
+                    plan = prepare_scheduled_step(self.execution, step, source_prompt_lengths=prompt_lengths,
+                                                  owners=owners)
                     if graphs is not None:
                         graphs.remember(step, prompt_lengths, plan)
         self._start_planned_step(step, plan)

@@ -41,6 +41,36 @@ class CellPower(Contract):
     idle_w: float = Field(ge=0, allow_inf_nan=False)
 
 
+class GatewayWeights(Contract):
+    distance: float = Field(default=.25, ge=0, le=1)
+    load: float = Field(default=.25, ge=0, le=1)
+    energy: float = Field(default=.25, ge=0, le=1)
+    kv: float = Field(default=.25, ge=0, le=1)
+
+    @model_validator(mode="after")
+    def check_sum(self):
+        if abs(sum(self.model_dump().values()) - 1) > 1e-9:
+            raise ValueError("gateway weights must sum to 1")
+        return self
+
+
+class SatelliteBattery(CellPower):
+    capacity_j: float = Field(gt=0, allow_inf_nan=False)
+    initial_soc: float = Field(ge=0, le=1)
+
+
+class GatewaySync(Contract):
+    interval_s: float = Field(default=5, ge=1e-9, allow_inf_nan=False)
+    weights: GatewayWeights = Field(default_factory=GatewayWeights)
+    gateways: tuple[Identifier, ...] = ()
+    # Optional common battery for homogeneous fleets. Named entries override it.
+    battery: SatelliteBattery | None = None
+    batteries: dict[Identifier, SatelliteBattery] = Field(default_factory=dict)
+    # Legacy report sizes are accepted for old scenarios. No bytes are transmitted.
+    satellite_bytes: Positive = 64
+    session_bytes: Positive = 32
+
+
 class SimulationConfig(ComputeModeConfig):
     schema_version: Literal[1, "orbitserve.native_cells.v1"] = 1
     # Ground resources are explicit in the outer model. The current network
@@ -56,7 +86,9 @@ class SimulationConfig(ComputeModeConfig):
     migrations: tuple[Migration, ...] = ()
     communication: CommPolicy = Field(default_factory=CommPolicy)
     routing: RoutingConfig = Field(default_factory=RoutingConfig)
-    cell_selection: Literal['least_loaded', 'nearest', 'estimated_arrival'] | FastCellSelection | CellPriority = 'least_loaded'
+    cell_selection: Literal['scored', 'least_loaded', 'nearest', 'estimated_arrival'] | FastCellSelection | CellPriority = 'least_loaded'
+    gateway_sync: GatewaySync | None = None
+
     output_delivery: Literal["by_batch", "first_then_rest", "on_completion"] = "by_batch"
     # Explicit trace replay semantics. A declared parent is a candidate for
     # a local prefix, not a hard dependency on another turn's completion.
@@ -110,6 +142,28 @@ class SimulationConfig(ComputeModeConfig):
         PrivateAttr(default=None)
     )
 
+    @model_validator(mode="before")
+    @classmethod
+    def default_scoring(cls, data):
+        if not isinstance(data, dict):
+            return data
+        if "workload_bundle" in data:
+            from astermind.builder.bundle_replay import bundle_requests
+            data = data.copy()
+            spec = data.pop("workload_bundle")
+            if data.get("requests"):
+                raise ValueError("provide workload_bundle or requests, not both")
+            # Current experiments always use gateway ingress, even for legacy
+            # bundles whose rows name a user terminal. Keep the adapter reusable.
+            if spec.get("access_mode", "gateway_sgl") != "gateway_sgl":
+                raise ValueError("workload_bundle currently supports gateway_sgl only")
+            data["requests"] = bundle_requests(**{**spec, "access_mode": "gateway_sgl"})
+        if data.get("gateway_sync") is not None and "cell_selection" not in data:
+            return {**data, "cell_selection": "scored"}
+        if data.get("cell_selection") == "scored" and data.get("gateway_sync") is None:
+            return {**data, "gateway_sync": {}}
+        return data
+
     @property
     def backend(self):
         """Read-only label for the unchanged historical report renderer."""
@@ -126,6 +180,9 @@ class SimulationConfig(ComputeModeConfig):
         data = json.loads(path.read_text(encoding="utf-8"))
         from .scenario_input import SCHEMA, lower_scenario
 
+        if "workload_bundle" in data:
+            spec = data["workload_bundle"]
+            spec["bundle"] = str((path.parent / spec["bundle"]).resolve())
         if data.get("schema_version") == SCHEMA:
             from astermind.engine.policies.routing import get_routing_policy
 
@@ -161,6 +218,8 @@ class SimulationConfig(ComputeModeConfig):
 
     @model_validator(mode="after")
     def validate_ids(self):
+        if self.gateway_sync is not None and self.cell_selection != "scored":
+            raise ValueError("gateway_sync requires cell_selection='scored'")
         if (self.fast_decode_reuse_window or self.fast_decode_table or self.fast_prefill_reuse) and (
                 self.compute_mode != "fast_mode" or self.timeline_granularity == "batch"
                 or self.compute_placement == "engine" or self.fast_isl_scope != "cell"):
@@ -177,7 +236,7 @@ class SimulationConfig(ComputeModeConfig):
             raise ValueError("formation distances require bound Fast orbital links and live device routing")
         if self.fast_cell_local_history and (
                 self.compute_mode != "fast_mode" or self.cell_selection not in (
-                    "nearest_per_turn", "least_loaded_per_turn", "session_fixed")
+                    "nearest_per_turn", "least_loaded_per_turn", "session_fixed", "scored")
                 or any(r.prefix_hit_tokens for r in self.requests)):
             raise ValueError("local trace histories require Fast per-request selection and native prefix discovery")
         if self.fast_device_route_frames is not None and self.fast_orbital_route_frames is None:
@@ -266,6 +325,11 @@ class SimulationConfig(ComputeModeConfig):
         if len(contexts) != len(set(contexts)):
             raise ValueError("duplicate session context")
         for request in self.requests:
+            if request.replay and request.replay.after_request:
+                previous = request.replay.after_request
+                if previous not in dependencies:
+                    raise ValueError("unknown workload predecessor")
+                dependencies[request.id].append(previous)
             parent = self.predecessor(request)
             if parent is not None:
                 dependencies[request.id].append(parent)
@@ -299,7 +363,7 @@ class SimulationConfig(ComputeModeConfig):
                     raise ValueError("KV history must match receiving request parent context")
         if any(r.cell is not None and r.cell not in known for r in self.requests):
             raise ValueError("request selects an unknown Cell")
-        if self.horizon_ns is not None and any(r.arrival_ns > self.horizon_ns for r in self.requests):
+        if self.horizon_ns is not None and any(r.arrival_ns > self.horizon_ns and not (r.replay and r.replay.after_request) for r in self.requests):
             raise ValueError("request arrival exceeds simulation horizon")
         if len({m.id for m in self.migrations}) != len(self.migrations):
             raise ValueError("duplicate migration ID")

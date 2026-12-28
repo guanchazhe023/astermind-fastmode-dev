@@ -1,0 +1,76 @@
+{
+  "hardware_id": "nvidia_h200",
+  "domain": {
+    "experts": 256,
+    "topk": 8,
+    "threads": 256,
+    "selector_warps": 1,
+    "dtype": "fp32"
+  },
+  "selector_path_cycles": 2695.0,
+  "production_or_evaluation_duration_consumed": false,
+  "evidence": {
+    "source": "microbench/nvidia_h200/compute/dependent_warp_shuffle.cu",
+    "source_sha256": "ad0f9811bbc1963e2c0d3aeaf59d3aa19d0fa16980fbf71f3655b7bdd3530f48",
+    "raw_directory": "profiler_output/kernel_performance/microbench/nvidia_h200/router_shuffle_latency_20261207",
+    "probe_binary_sha256": "a63463fc34c03293dc2752fc2556655270644360f98351adda1317e2411d9b6d",
+    "raw_sha256": "e8acc857cbea0e36034bbec73fc5794fa067bf9f396db8432e1b4742c6b2200c",
+    "sass_sha256": "ec0788498742ca26d0ed5e870a2e59c182dfc562bc77012b7a71a720257fa629",
+    "derivation_sha256": "15b370e5ef923e124fc082b27b8849b28d6ee5defd69fc9d36e9b03c05fa291d",
+    "vllm_release": "0.30.0",
+    "wheel_binary": "_moe_C_stable_libtorch.abi3.so",
+    "sm90_elf": "_moe_C_stable_libtorch.abi3.33.sm_90.cubin",
+    "sm90_elf_sha256": "b89494fb277fe35f836f1820809db8f6c4bbdf64a170d42c18049b8d9a94d2d4",
+    "symbol": "_ZN4vllm3moe17single_group_topk6detail30single_group_topk_block_kernelIffiLNS0_11ScoringFuncE1ELi256ELi8EEEvPKT_PfPT1_PKT0_llbfb",
+    "derivation": "At one and four active warps, on one and two CTAs, a clock64 sweep of 32, 96 and 160 dependent SHFL.BFLY instructions gives 24 cycles per result. Project the single selection warp in the pinned FP32 binary using encoded issue spacing and only the result-scoreboard waits for these shuffles. E256 K8 executes four paired-max loop iterations plus five FP32 sum shuffles. All PDL, store visibility, non-shuffle scoreboards, optional exceptional paths, sigmoid and normalization arithmetic are excluded from the bound.",
+    "path": {
+      "shuffle_result_cycles": 24.0,
+      "encoded_issue_cycles": 1929,
+      "selector_path_cycles": 2695.0,
+      "shuffles": 85,
+      "probe_cells": 240,
+      "regions_pc_hex_inclusive": [
+        [
+          "0x390",
+          "0x3a0"
+        ],
+        [
+          "0x540",
+          "0x5d0"
+        ],
+        [
+          "0x1080",
+          "0x22b0"
+        ],
+        [
+          "0x22c0",
+          "0x29d0"
+        ],
+        [
+          "0x22c0",
+          "0x29d0"
+        ],
+        [
+          "0x22c0",
+          "0x29d0"
+        ],
+        [
+          "0x22c0",
+          "0x29d0"
+        ],
+        [
+          "0x29e0",
+          "0x29e0"
+        ],
+        [
+          "0x2c90",
+          "0x2ed0"
+        ],
+        [
+          "0x31c0",
+          "0x32e0"
+        ]
+      ]
+    }
+  }
+}

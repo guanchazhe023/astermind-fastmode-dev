@@ -32,6 +32,9 @@ class SessionHistoryStore:
         if parent != self.tips.get(request.session_id):
             raise ValueError("parent must be the completed current session tip")
         previous = () if parent is None else self.contexts[(request.session_id, parent)]
+        limit = getattr(request, "history_limit", None)
+        if limit is not None and limit < len(previous):
+            previous = previous.prefix(limit) if hasattr(previous, "prefix") else previous[:limit]
         if request.input_tokens < len(previous):
             raise ValueError("linear continuation cannot truncate its parent history")
         if getattr(self, "compact_history", False):

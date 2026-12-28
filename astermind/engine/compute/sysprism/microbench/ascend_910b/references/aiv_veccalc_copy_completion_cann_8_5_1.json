@@ -1,0 +1,42 @@
+{
+  "service": "aiv_veccalc_copy_completion",
+  "lookup_policy": "exact_only",
+  "request_size_unit": "payload_bytes",
+  "service_time_unit": "ns_per_request_per_aiv",
+  "service_time_ns_by_request_size": {
+    "128": 14.0625,
+    "512": 14.375,
+    "1024": 15.3125,
+    "2048": 17.604166666666664
+  },
+  "production_or_evaluation_duration_consumed": false,
+  "software": "CANN 8.5.1, Ascend910B2",
+  "scope": "Incremental local FP32 VECCALC-to-VECCALC copy between PIPE_V and PIPE_ALL, with completion to scalar. Matched empty windows remove the common control cost. Only aligned full payloads; the probe does not price an output queue or GM write.",
+  "capture": "profiler_output/kernel_performance/microbench/ascend_910b/unified_grouped_merge_20261128/gating_copy_2.tar.gz",
+  "capture_sha256": "c6b879c03191f2f3f4153fd8ddde2272d32b7df77feb569bd9557eb85f65cd3f",
+  "source_lock_sha256": "40646b167cc212f8a199a96a0c5961f228f003ac234ea63aae6ebcfb9a2f9436",
+  "source_sha256": "a4ec5f67560c0d513e42e685cd3185370063d387a1dbe9cbbb6f8d8aac3a85f9",
+  "driver_sha256": "305a84081e729ce6e07b5d9f6e222beddbb14979a745966d0a23e7a273a57789",
+  "qualification_script_sha256": "f3caba29f195a5b7f7567dd2ed402c92989fe275ab9e5eb39f8fbb8c02e94014",
+  "device_object_sha256": "c52fe81134def776dc8ddbe0f6242c60e07949b2e0d578af90db78067d0a3e4f",
+  "raw_csv_sha256": "4638c498a4b8df90c6d61e12e26c8fbe865a9de253e9edd6b4c6e99f804380da",
+  "clock_ns_per_tick": 20,
+  "path": 0,
+  "derivation_rounds": [
+    1,
+    2
+  ],
+  "heldout_round": 3,
+  "qualified_concurrency": [
+    1,
+    2,
+    4,
+    8,
+    16,
+    32,
+    43,
+    47,
+    48
+  ],
+  "worst_heldout_ape_across_grids": 0.026490066225165476
+}

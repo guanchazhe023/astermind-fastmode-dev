@@ -1,0 +1,84 @@
+{
+  "schema_version": 1,
+  "hardware_id": "nvidia_h200",
+  "mechanism": "vllm_0_30_pynccl_ep_hidden_graph_node_floor",
+  "participants": 8,
+  "hidden_columns": 6144,
+  "dtype": "bfloat16",
+  "software_version": "vllm_0.30.0_torch_2.13.0+cu129_nccl_2.29.7",
+  "timer_domain": "cuda_event_around_graph_replay_divided_by_chain",
+  "aggregation": "slowest_rank_median",
+  "provider": "PyNccl",
+  "scope": "standalone_hidden_collectives",
+  "production_or_evaluation_duration_consumed": false,
+  "source": {
+    "raw_directory": "profiler_output/collective/nvidia_h200/vllm_tp_collectives_20260927/full_20260927_085152/tpc_h6144_auto",
+    "report_sha256": "4e9838c2c14aee79d9e17f2e9cb2b09d38012451349939da7feacd4ca8486851",
+    "rank_sha256": [
+      "93f823c96db2477a4dee4521c488cc6736a7505bb2c682852e95c2062824c5ba",
+      "5792cd5268482f4d3e62bfab979ec316a46d69e572f558e13a37b0e54f7f5635",
+      "0e34139de64d572ca63cc9919481f82f41f8ba0eab7327709baadca4f6096393",
+      "e6e90d9f3c6fe0a0eea0d96f77f3282052cd26b9954a0368a9305afd3bfa7d90",
+      "7b99356f2c574f4941d47497449e2d2de667bf582df844cff41299f2b062198a",
+      "a987c4d808cb0f7fe537a28436c2f969aeb3748893d990d913d121f338b66872",
+      "93310c86c77e4bea8cdd430bb1f72d8214367be9937bf38198752803ef4b12e8",
+      "735ea276196e982cc13d825bd619eac6120543e6f4184eb3922a4345eee83b72"
+    ],
+    "runner_git_commit": "4b1647745",
+    "runner_sha256": "38031bcf4795c57c33bc7858dbe14f8674bde51fd6bb38f71ab1ff5b34b2be53"
+  },
+  "observations": {
+    "all_gatherv": [
+      {
+        "global_rows": 8,
+        "service_ns": 13019.749894738197
+      },
+      {
+        "global_rows": 16,
+        "service_ns": 13119.999784976244
+      },
+      {
+        "global_rows": 24,
+        "service_ns": 13319.25019621849
+      },
+      {
+        "global_rows": 32,
+        "service_ns": 13313.000090420246
+      },
+      {
+        "global_rows": 48,
+        "service_ns": 13526.250142604113
+      },
+      {
+        "global_rows": 64,
+        "service_ns": 13503.500260412693
+      }
+    ],
+    "reduce_scatterv": [
+      {
+        "global_rows": 8,
+        "service_ns": 11305.750347673893
+      },
+      {
+        "global_rows": 16,
+        "service_ns": 11566.000059247017
+      },
+      {
+        "global_rows": 24,
+        "service_ns": 11648.249812424183
+      },
+      {
+        "global_rows": 32,
+        "service_ns": 11788.500007241964
+      },
+      {
+        "global_rows": 48,
+        "service_ns": 12025.000061839819
+      },
+      {
+        "global_rows": 64,
+        "service_ns": 12434.749864041805
+      }
+    ]
+  }
+}

@@ -1,0 +1,56 @@
+{
+  "service": "aiv_fp32_merge2",
+  "hardware_id": "ascend_910b",
+  "software": "CANN 8.5.1, Ascend910B2",
+  "request_size_unit": "fp32_score_int32_id_records",
+  "service_time_unit": "ns_per_request_per_aiv",
+  "lookup_policy": "exact_only",
+  "production_or_evaluation_duration_consumed": false,
+  "service_time_ns_by_request_size": {
+    "64": 30.0,
+    "128": 47.916666666666664,
+    "192": 65.625,
+    "256": 83.33333333333333,
+    "384": 118.85416666666666,
+    "512": 154.58333333333334,
+    "768": 225.52083333333331,
+    "1024": 296.4583333333333,
+    "1536": 438.9583333333333,
+    "2048": 580.9375,
+    "4096": 1150.0
+  },
+  "scope": "One PIPE_V-fenced instruction on aligned, UB-resident operands. A V-to-S handshake completes the vector stream at both scalar timestamps. The 32/128 call increment is checked using an independent round and a 128/256 call window at one and 48 AIVs.",
+  "captures": [
+    {
+      "capture": "profiler_output/kernel_performance/microbench/ascend_910b/unified_grouped_merge_20261128/fullload_1.tar.gz",
+      "capture_sha256": "e0caab95afd9edde722b9b9a6a4a45332da1409d012ff15e14028746319639a8",
+      "source_lock_sha256": "a2e927fbd29b76450065eb07071fd9505b088b76836976c286a48fa2c68bfaab",
+      "qualification_script_sha256": "ac1f815e3f98b94ddb92dc4ff86678caebd0ff5a828edae1dd4a83c888ba7910",
+      "device_object_sha256": "f66106b63a9a003f98ae5c7cb6771f62cdc3a16183b018fb9e5093c5bb6abcb3",
+      "raw_csv_sha256": "2b544190d377575b5b12e7e7a9456c431a24debbc8fe6f15409277df1e8bd1be",
+      "request_sizes": [
+        64,
+        256,
+        1024,
+        4096
+      ]
+    },
+    {
+      "capture": "profiler_output/kernel_performance/microbench/ascend_910b/unified_grouped_merge_20261128/service_controls_1.tar.gz",
+      "capture_sha256": "507596bddfb134741389f96bf28d535d21c6a6ed8eb4f4b75d676066a55b1850",
+      "source_lock_sha256": "a9f131a58016ecd9dcae730838cfefcf6afcbb60c50dd23776d82b0f6f69285b",
+      "qualification_script_sha256": "ac1f815e3f98b94ddb92dc4ff86678caebd0ff5a828edae1dd4a83c888ba7910",
+      "device_object_sha256": "f66106b63a9a003f98ae5c7cb6771f62cdc3a16183b018fb9e5093c5bb6abcb3",
+      "raw_csv_sha256": "33ef70413981fc4f6d671d5b8e64daaeca9f2aee552f88b56cfbded25fae5665",
+      "request_sizes": [
+        128,
+        192,
+        384,
+        512,
+        768,
+        1536,
+        2048
+      ]
+    }
+  ]
+}

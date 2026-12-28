@@ -1,0 +1,80 @@
+{
+  "purpose": "Separate the compiled function footprint from the executed instruction path in independent 128-bit two-read/one-write XOR kernels on a single measured native PyTorch small-pool segment.",
+  "resource_request": {
+    "reservation": "h200-small-pool-replay-20261201-08",
+    "gpu_model": "NVIDIA H200 SXM",
+    "devices": 1,
+    "estimated_seconds": 480,
+    "max_seconds": 720,
+    "max_gpu_hours": 0.2,
+    "max_usd": 1.5,
+    "retries": 0,
+    "persistent_storage": false
+  },
+  "measurements": [
+    {
+      "replay": "kernel",
+      "order": [
+        "forward",
+        "reverse"
+      ]
+    },
+    {
+      "replay": "application",
+      "order": [
+        "reverse",
+        "forward"
+      ]
+    }
+  ],
+  "metrics": [
+    "lts__t_sectors_op_read.sum",
+    "lts__t_sectors_op_write.sum",
+    "dram__bytes_read.sum",
+    "dram__bytes_write.sum",
+    "smsp__warps_eligible.avg.per_cycle_active",
+    "smsp__warps_active.avg.per_cycle_active",
+    "smsp__warp_issue_stalled_long_scoreboard_per_warp_active.pct",
+    "sm__pipe_tensor_cycles_active.avg.pct_of_peak_sustained_active",
+    "sm__cycles_active.avg",
+    "sm__cycles_elapsed.avg"
+  ],
+  "cache_control": "none",
+  "clock_control": "none",
+  "domain": {
+    "torch": "2.13.0+cu129",
+    "allocator": "native",
+    "input_and_output_bytes_each": 262144,
+    "parent_bytes": 2097152,
+    "retained_power_warmup_bytes_each": 33554432,
+    "power_warmup_buffers": 3,
+    "power_warmup_gemms": 1000,
+    "operand_warmups": 5,
+    "grid": 128,
+    "block": 128,
+    "word_bytes": 4,
+    "forward": [
+      "short",
+      "big_short",
+      "big_long"
+    ],
+    "reverse": [
+      "big_long",
+      "big_short",
+      "short"
+    ]
+  },
+  "checks": [
+    "Check the actual SM90 binary before the target. Both functions contain two ordinary 128-bit global loads and one ordinary 128-bit global store. The uniform branch skips a verified region of 512 register-only integer multiply-add instructions.",
+    "Check distinct addresses within a single 2 MiB parent and individual retained 32 MiB parents in each PyTorch process. Check stream, grid, launch order and all 65536 output words against the host XOR reference. Preserve all failed commands and observed allocator facts.",
+    "Compare three launches within each ordered sweep. big_long minus big_short changes the executed path within one function. big_short minus short changes the function text and control prologue while the additional arithmetic block is skipped. Keep all four directional counts and profile-pass counts. Application replay relaunches the Python process for its scheduled passes.",
+    "Compare counter magnitudes and signs across the two sweep orders. The declaration of equal per-cell virtual address intervals applies within a driver run. Separate application runs can have different physical page placements. Neither the NCU driver, measured misses nor native framework instruction traffic is identified from the nominal code length alone."
+  ],
+  "sha256": {
+    "vector_replay_instruction_span.cu": "aec4f3d63ecbac36019dcc165187bc5bf113097ab8b52a2c6e0b4fa46d913b6a",
+    "vector_replay_instruction_alloc.py": "388fcb3ca9478461f2178b1d30946a01f3d9fa06ba8bdb748eb9e4f9cbcb12ac",
+    "vector_replay_instruction_span_analysis.py": "e4d2a237e7708d706456948f342ce599ca6589c8abfca3c9eb9e3cab9db87b96",
+    "vector_replay_instruction_span_modal_runner.py": "f8144b929cdb153c25c5478d8739df17d59687e2f3c223478225ad83fd42e6f9",
+    "vector_replay_cache_state_modal_runner.py": "487e205c13438e1447531594243cb10dd24e0a2f47dddcd243567855ea0cf5b7"
+  }
+}

@@ -47,6 +47,7 @@ def _table_event_allocations(enabled):
 
 class Simulation:
     request_driver = None
+    gateway_reports = None
 
     def __init__(
         self,
@@ -185,6 +186,10 @@ class Simulation:
         self.request_state_events = CompressedRecords()
         self._kv_waiters = {}
         self._parent_waiters = {}
+        self._replay_children = {}
+        for req in config.requests:
+            if req.replay and req.replay.after_request:
+                self._replay_children.setdefault(req.replay.after_request, []).append(req)
         self._request_transfers = {}
         self._failed_cells = set()
         self._transport_serial = 0
@@ -201,7 +206,7 @@ class Simulation:
             {c.id: {p.rank: p.device for p in c.placements} for c in config.cells},
         )
         self._session_cells = {}
-        if config.compute_mode == "fast_mode":
+        if config.compute_mode == "fast_mode" or config.cell_selection == "scored":
             # The request state table includes future and completed traffic.
             # Keep the ordinary policy's exact active and in-transit counts.
             self._assigned_load = Counter()
@@ -211,7 +216,7 @@ class Simulation:
             config.fast_cell_local_history or (config.fast_orbital_route_frames is not None
             and config.cell_selection == "least_loaded_per_turn")
         )
-        if config.compute_mode == "fast_mode" and config.cell_selection == "least_loaded_per_turn":
+        if config.cell_selection == "scored" or (config.compute_mode == "fast_mode" and config.cell_selection == "least_loaded_per_turn"):
             self._case_study_load = Counter()
         if (config.compute_mode == "fast_mode" and network_factory is None
                 and config.cell_selection in ("nearest_per_turn", "least_loaded_per_turn",
@@ -273,6 +278,7 @@ class Simulation:
             tensor_parallel_size=p.tp, pipeline_parallel_size=p.pp,
             data_parallel_size=p.dp, sequence_parallel_size=p.sp,
             deployment=cell.deployment, execution_mode=cell.execution_mode,
+            sysprism_detail=self.config.compute_mode in ("detail_mode", "midlayer", "roofline"),
             compute_mode=("midlayer" if cell.kernel_table_file else
                           cell.detail_prediction_method or self.config.executor_compute_mode),
             kernelplan_templates=bool(cell.kernel_table_file) or self.config.compute_mode in (
@@ -327,6 +333,8 @@ class Simulation:
         if not self._attempt_current(request_id,attempt):return
         self._update_request(request_id,reason,status='failed',failure=failure)
         self._cancel_request_transfers(request_id,attempt)
+        for child in getattr(self, "_replay_children", {}).pop(request_id, ()):
+            self._request_failed(child.id, 0, "replay_parent_failed", dict(parent=request_id))
         for callback in self._parent_waiters.pop(request_id, ()):
             callback(failure)
         # A failed output delivery does not invalidate an already computed
@@ -355,7 +363,7 @@ class Simulation:
             # times. Publish just the last receipt on the request timeline.
             if self.request_driver and (operation == "request_input" or (
                     output_tokens and self.state[request_id]["received_tokens"] + output_tokens
-                    == self.requests[request_id].output_tokens)):
+                    == self.requests[request_id].response_tokens)):
                 from .request_driver import ARRIVE, RESPONSE
                 kind = ARRIVE if operation == "request_input" else RESPONSE
                 self.request_driver.emit(self.loop.now_s, kind, request_id, callback)
@@ -420,6 +428,14 @@ class Simulation:
     def kv_view(self, cell_id=None, session_id=None):
         return self.kv.view(cell_id, session_id)
 
+    def cell_active_ticks(self, cell):
+        """Busy time committed through the current event, including an active step."""
+        now = self.loop.now_s.ticks
+        started = getattr(cell, "worker_active_since", None)
+        if getattr(cell, "_inflight", None) is not None:
+            started = cell._inflight[1].ticks
+        return min(now, cell.active_ticks + (0 if started is None else max(0, now - started)))
+
     def energy_view(self):
         """Integrated aggregate Cell power. Never infer watts from token counts."""
         from astermind.engine.clock import TICKS_PER_SECOND
@@ -430,13 +446,7 @@ class Simulation:
             if power is None or not hasattr(cell, "active_ticks"):
                 result[key] = dict(energy_j=None, model="not_evaluated")
                 continue
-            busy = cell.active_ticks
-            started = getattr(cell, "worker_active_since", None)
-            if cell._inflight is not None:
-                started = cell._inflight[1].ticks
-            if started is not None:
-                busy += max(0, now - started)
-            busy = min(now, busy)
+            busy = self.cell_active_ticks(cell)
             result[key] = dict(model="cell_active_idle", active_s=busy/TICKS_PER_SECOND,
                                energy_j=(busy*power.active_w + (now-busy)*power.idle_w)/TICKS_PER_SECOND)
         return result
@@ -501,6 +511,26 @@ class Simulation:
 
         return select_cell(self, request)
 
+    def _enqueue_replay(self, request, user_at):
+        """The scheduler sees a request only after the ground hop."""
+        from astermind.engine.cell_events import ARRIVAL
+        from astermind.engine.request_driver import REPLAY
+        access = request.replay
+        arrival = user_at
+        if access:
+            arrival = user_at + Time.from_ns(access.ground_delay_ns)
+            self.state[request.id].update(
+                arrival_ns=nanoseconds(user_at), user_region_id=access.user_region_id,
+                access_mode="gateway_sgl" if access.gateway_id else "direct_user_sgl",
+                ingress_id=access.gateway_id or access.user_region_id, gateway_id=access.gateway_id,
+                ground_delay_ns=access.ground_delay_ns, ingress_arrival_ns=nanoseconds(arrival))
+        if access and access.after_request and self.config.cell_selection == "scored":
+            self.gateway_reports.last_replay = max(self.gateway_reports.last_replay, arrival)
+        if self.request_driver:
+            self.request_driver.emit(arrival, REPLAY, request.id, lambda: self._arrive(request))
+        else:
+            self.loop.schedule(arrival, ARRIVAL, f"arrival:{request.id}", lambda: self._arrive(request))
+
     def _arrive(self, request):
         from astermind.engine.policies.admission import admit_request
 
@@ -534,6 +564,16 @@ class Simulation:
 
     def _send_output(self, request, output):
         c = self._cell_configs[output.cell_id]
+        # Only a visible suffix traverses the downlink. Keep generated token
+        # counts unchanged in compute traces and session histories.
+        hidden = request.output_tokens - request.response_tokens
+        if hidden:
+            start = max(output.token_start, hidden)
+            end = output.token_start + output.token_count
+            if end <= start:
+                return
+            output = CellTokenOutput(output.cell_id, request.id, start - hidden, end - start,
+                                     output.produced_time_s, output.is_final)
 
         def received():
             state = self.state[request.id]
@@ -550,11 +590,26 @@ class Simulation:
             state["last_token_received_ns"] = now
             state['last_token_received_ticks'] = str(self.loop.now_s.ticks)
             self._update_request(request.id, 'token_delivered')
-            if state["received_tokens"] == request.output_tokens:
+            if state["received_tokens"] == request.response_tokens:
                 self._record_request("output_delivered", request.id)
             self._finish(request.id)
 
         size = output.token_count * request.output_bytes_per_token
+        access = request.replay
+        if access:
+            # Split the declared response payload exactly across transport chunks.
+            start, end = output.token_start, output.token_start + output.token_count
+            size = (end * access.output_bytes // request.response_tokens
+                    - start * access.output_bytes // request.response_tokens)
+            if access.ground_delay_ns:
+                deliver = received
+                def at_user():
+                    if self._attempt_current(request.id, 0):
+                        deliver()
+                def at_gateway():
+                    self.loop.schedule(self.loop.now_s + Time.from_ns(access.ground_delay_ns),
+                                       0, "ground:delivery", at_user, owner_id=request.id)
+                received = at_gateway
         if self.config.fast_orbital_route_frames is not None and c.output_device != c.ingress_device:
             def relay_finished():
                 self._submit(c.ingress_device, request.user_device, size, "request_output", request.id,
@@ -636,13 +691,15 @@ class Simulation:
             return
         if (
             "compute_complete_ns" in state
-            and state["received_tokens"] == self.requests[request_id].output_tokens
+            and state["received_tokens"] == self.requests[request_id].response_tokens
         ):
             state["completed_ns"] = max(
                 state["compute_complete_ns"], state["last_token_received_ns"] or 0
             )
             state['completed_ticks'] = str(self.loop.now_s.ticks)
             self._update_request(request_id, 'user_completed', status='completed')
+            for child in getattr(self, "_replay_children", {}).pop(request_id, ()):
+                self._enqueue_replay(child, self.loop.now_s + Time.from_ns(child.replay.gap_ns))
             self.host.log.append(
                 dict(
                     kind="request_complete",
@@ -661,6 +718,16 @@ class Simulation:
                     cell.bind_cell_compute(self.config.compute_placement)
             elif self.config.compute_placement == "cell":
                 raise ValueError("Cell compute requires a colocated native scheduler")
+
+    def _detail_measurement(self):
+        if self.config.compute_mode not in ("detail_mode", "midlayer", "roofline"):
+            return {}
+        backends = {}
+        for key, cell in self.cells.items():
+            bridge = getattr(getattr(cell, "execution", None), "sysprism_detail", None)
+            if bridge is not None:
+                backends[key] = dict(bridge.stats, reasons=dict(bridge.stats["reasons"]))
+        return {"detail_backends": backends} if backends else {}
 
     def _table_measurement(self):
         configured = [c for c in self.config.cells if getattr(c, "kernel_table_file", None)]
@@ -693,7 +760,7 @@ class Simulation:
         started = time.perf_counter()
         # Resolve placement after optional offline instrumentation, before
         # any arrival can mutate a scheduler or post a paired continuation.
-        from .request_driver import REPLAY, RequestDriver, select_request_paths
+        from .request_driver import RequestDriver, select_request_paths
         paths = select_request_paths(self)
         self.migrations.directory = self.kv
         for cell in self.cells.values():
@@ -723,21 +790,19 @@ class Simulation:
             self.host.use_integer_keys()
         if paths:
             self.request_driver = RequestDriver(self)
-            for request in self.config.requests:
-                self.request_driver.emit(Time.from_ns(request.arrival_ns), REPLAY, request.id,
-                                         lambda r=request: self._arrive(r))
-        elif getattr(self, "_stream_arrivals", False):
+        if (not paths and getattr(self, "_stream_arrivals", False)
+                and not any(r.replay for r in self.config.requests)):
             self.loop.enqueue_offline_arrivals(self.config.requests, ARRIVAL, self._arrive)
         else:
             for request in self.config.requests:
-                self.loop.schedule(
-                    self.host.now.from_ns(request.arrival_ns),
-                    ARRIVAL,
-                    f"arrival:{request.id}",
-                    lambda request=request: self._arrive(request),
-                )
+                if not (request.replay and request.replay.after_request):
+                    self._enqueue_replay(request, Time.from_ns(request.arrival_ns))
         self.positions = {}
         horizon_ns = self.config.horizon_ns
+        if self.config.cell_selection == "scored":
+            from .policies.gateway import GatewayReports
+            self.gateway_reports = GatewayReports(self)
+            self.gateway_reports.start()
         for at, positions in self.topology.orbit_grid or ():
             if horizon_ns is None or at <= horizon_ns:
                 self.host.timeline.schedule(
@@ -776,7 +841,7 @@ class Simulation:
         # Communication 9c08c9c user-observed metrics; preserve undefined values.
         for request_id, state in self.state.items():
             first, last = state["first_token_received_ns"], state["last_token_received_ns"]
-            count = self.requests[request_id].output_tokens
+            count = self.requests[request_id].response_tokens
             state["metrics"] = dict(
                 ttft_ns=None if first is None else first - state["arrival_ns"],
                 tpot_ns=None if (self.request_driver and self.request_driver.deliver_on_completion) or first is None or last is None or count <= 1 or state["status"] != "completed"
@@ -792,6 +857,7 @@ class Simulation:
             "configuration": self.config.model_dump(),
             "requests": self.state,
             "decisions": self.decisions,
+            **({"gateway_sync": self.gateway_reports.summary()} if self.gateway_reports else {}),
             "request_state_events": self.request_state_events,
             "compute_completions": self.completions,
             "produced_outputs": self.outputs,
@@ -809,6 +875,7 @@ class Simulation:
             "environment": self.topology.environment_report,
             "final_positions_itrs_km": self.positions,
             "measurement": {
+                **self._detail_measurement(),
                 **self._table_measurement(),
                 "timeline_granularity": "request" if self.request_driver else "batch",
                 "isl_scope": "cell" if self.host.cell_isl else "global",

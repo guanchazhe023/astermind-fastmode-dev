@@ -77,6 +77,10 @@ def _native_intervals(plan, execution, predictions):
         plan, predictions, host_launch_profiles=execution.host_launch_profiles,
         runtime_graph_mode="NONE" if execution.host_launch_profiles else None,
         materialize_timeline_details=True)
+    return timeline_intervals(plan, timeline)
+
+
+def timeline_intervals(plan, timeline):
     # Intervals of repeated calls store the final iteration. Use the expanded
     # traces for those calls to preserve all occurrences and native overlap.
     offsets = {(key, i): pair for repeat in timeline.block_repeats
@@ -141,7 +145,9 @@ class DetailCompute:
             bound = self.table_graphs.lookup(step, lengths)
             if bound is not None:
                 return bound
-        plan = prepare_scheduled_step(self.execution, step, lengths)
+        plan = prepare_scheduled_step(self.execution, step, lengths, owners=self.owners)
+        if isinstance(plan, TimedPlan):
+            return plan
         if local and self.table_graphs is not None:
             self.table_graphs.remember(step, lengths, plan)
         if local:

@@ -135,8 +135,8 @@ adapter 可以增加来源数据集、profile pattern、到达语义和 token �
 | 标识 | `request_id` | string | 全局唯一请求 ID |
 | 时间 | `arrival_time_s` | number | 绝对 schema 的释放时间；causal schema 的名义曲线时间 |
 | 地理 | `user_region_id` | string | `regions.json` 中的地区 |
-| 接入 | `access_mode` | string | `direct_user_sgl` 或 `gateway_sgl` |
-| 接入 | `ingress_id` | string | 接入地区或地面站 ID |
+| 接入 | `access_mode` | string | 当前实验统一使用 `gateway_sgl` |
+| 接入 | `ingress_id` | string | 当前实验的接入地面站 ID |
 | 接入 | `gateway_id` | string 或 null | 通过地面站接入时的地面站 ID |
 | 模型 | `model_family` | string | 请求的模型族 |
 | Token | `prompt_tokens` | integer | 本次请求表示的完整模型输入 |
@@ -231,7 +231,7 @@ causal 请求的 `arrival_time_s` 保留从日内曲线采样得到的名义时�
 - `user_region_id` 必须能在 `regions.json` 中解析。
 - 非空 `gateway_id` 必须能在 `gateways.json` 中解析。
 - `gateway_sgl` 要求 `ingress_id == gateway_id`。
-- `direct_user_sgl` 要求 `ingress_id == user_region_id`。
+- 当前实验导入旧请求时，未指定地面站的地区按大圆距离选择最近地面站。
 
 ## `timebin_demand.csv`
 

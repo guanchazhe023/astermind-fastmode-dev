@@ -1,0 +1,40 @@
+{
+  "service": "aiv_int32_narrow_tile_transpose",
+  "lookup_policy": "exact_only",
+  "request_size_unit": "packed_tile_rows_columns",
+  "service_time_unit": "ns_per_request_per_aiv",
+  "service_time_ns_by_request_size": {
+    "262208": 303.85416666666663,
+    "131080": 73.85416666666666
+  },
+  "production_or_evaluation_duration_consumed": false,
+  "software": "CANN 8.5.1, Ascend910B2",
+  "scope": "Two halfword TransDataTo5HD passes on split UB arenas around one strided UB DataCopy per input row. For rows H and columns W the repeat is H*W/8. Forward pitches are 2848 and 16 halfwords, reverse pitches 16 and 2992; the UB copy is W blocks of length 2, source stride 0, destination stride 2*H-2. Probe excludes GM input and output.",
+  "geometry": "(H << 16) | W, in packed INT32 values",
+  "capture": "profiler_output/kernel_performance/microbench/ascend_910b/unified_grouped_merge_20261128/transpose_s57_1.tar.gz",
+  "capture_sha256": "16933e2a1de2ebdc910cdc5286206aec66d94ebeca552a501505bc0c1a38c41d",
+  "file_sha256": {
+    "SOURCE.sha256": "c7684be47ce3a8d7ba2c7bf2078c4ba58ed4af0381cd7262ae13d95fd4e72eb4",
+    "transpose_s57_kernel.cpp": "68e52b089111bd1be00853b145e5dc6702f7e2e5087eecb12a6c2f1a644081ed",
+    "transpose_s57_main.cpp": "0aecb3a685cd94e6b60d4d9b400c3650145f93a19a1ad54864365c80fada5ec5",
+    "device_aiv.o": "7f007dbb3bbccebd4f4e2680332cc0389b2b6e608a2507a2922b92a67aaf21c5",
+    "full.csv": "b8cb99fce5ce4187a7e429ffa738e235eb5b0809f2bb6c8707e7c49b1db89eca",
+    "analyze.py": "db95c2f8f8a128b72a5b7fa45b51615526953648f850fe30ea8c9001209e3250",
+    "plan.json": "8877c60fab6d2d950804013cc8b875b7431aa397a3c36dddc8461723c8d416d7"
+  },
+  "host_source": {
+    "cann_tik_snapshot": "profiler_output/source_snapshots/unified_kernel_execution_20261127/legacy_range_transpose_8_5_1.tar.gz",
+    "cann_tik_snapshot_sha256": "091f3337647746ca4c148bb553f1f12cfe0375f70b7a769d860e0b6f17d04d47",
+    "host_query": "profiler_output/source_snapshots/unified_kernel_execution_20261127/legacy_transpose_host/corpus.log",
+    "host_query_sha256": "9e34f41b058313a3ca4507ecf35e13522773133901b01555d906bfdc3cbc4905",
+    "observed_rank2_domain": "48 AIV, 192 KiB UB, INT32 [K,T] -> [T,K], 1024-byte source, two or four token routes. The 4x64 case uses one 4x64 tile; 2x128 uses sixteen 2x8 tiles."
+  },
+  "clock_ns_per_tick": 20,
+  "validated_workers": [
+    1,
+    16,
+    48
+  ],
+  "max_heldout_ape": 0.004213483146067607,
+  "method": "Matched empty-loop control and vector-to-scalar completion at both window endpoints. Independent input patterns, 32/128/256-call windows, a held-out trial, full transposed integers and guards."
+}

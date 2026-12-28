@@ -39,7 +39,10 @@ class SelectionSnapshots:
         for req in engine.config.requests:
             if req.cell is not None or req.input_tokens + req.output_tokens > self.max_length:
                 continue
-            at = Time.from_ns(req.arrival_ns)
+            replay = getattr(req, "replay", None)
+            if replay and replay.after_request:
+                continue
+            at = Time.from_ns(req.arrival_ns + (replay.ground_delay_ns if replay else 0))
             if net.start_s <= at < net.end_s:
                 windows.setdefault(self._key(at, req.user_device), at)
         records = 0

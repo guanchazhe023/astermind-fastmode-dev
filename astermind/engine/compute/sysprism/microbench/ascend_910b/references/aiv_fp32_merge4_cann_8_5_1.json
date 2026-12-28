@@ -1,0 +1,44 @@
+{
+  "service": "aiv_fp32_merge4",
+  "hardware_id": "ascend_910b",
+  "software": "CANN 8.5.1, Ascend910B2",
+  "request_size_unit": "fp32_score_int32_id_records",
+  "service_time_unit": "ns_per_request_per_aiv",
+  "lookup_policy": "exact_only",
+  "production_or_evaluation_duration_consumed": false,
+  "service_time_ns_by_request_size": {
+    "128": 48.85416666666667,
+    "256": 84.375,
+    "384": 120.10416666666666,
+    "512": 155.625,
+    "768": 226.66666666666669,
+    "1024": 297.8125,
+    "1536": 440.0,
+    "2048": 582.1875,
+    "3072": 866.5625,
+    "4096": 1150.9375
+  },
+  "scope": "One PIPE_V-fenced instruction on aligned, UB-resident operands. A V-to-S handshake completes the vector stream at both scalar timestamps. The 32/128 call increment is checked using an independent round and a 128/256 call window at one and 48 AIVs.",
+  "captures": [
+    {
+      "capture": "profiler_output/kernel_performance/microbench/ascend_910b/unified_grouped_merge_20261128/service_controls_1.tar.gz",
+      "capture_sha256": "507596bddfb134741389f96bf28d535d21c6a6ed8eb4f4b75d676066a55b1850",
+      "source_lock_sha256": "a9f131a58016ecd9dcae730838cfefcf6afcbb60c50dd23776d82b0f6f69285b",
+      "qualification_script_sha256": "ac1f815e3f98b94ddb92dc4ff86678caebd0ff5a828edae1dd4a83c888ba7910",
+      "device_object_sha256": "f66106b63a9a003f98ae5c7cb6771f62cdc3a16183b018fb9e5093c5bb6abcb3",
+      "raw_csv_sha256": "33ef70413981fc4f6d671d5b8e64daaeca9f2aee552f88b56cfbded25fae5665",
+      "request_sizes": [
+        128,
+        256,
+        384,
+        512,
+        768,
+        1024,
+        1536,
+        2048,
+        3072,
+        4096
+      ]
+    }
+  ]
+}

@@ -1,0 +1,60 @@
+{
+  "schema": "dsv4_router_source_body_sm90_v1",
+  "hardware_id": "nvidia_h200",
+  "sm_clock_mhz": 1980,
+  "software": {
+    "vllm": "0.30.0+cu129",
+    "torch": "2.13.0+cu129",
+    "triton": "3.7.1"
+  },
+  "source": "vllm/model_executor/layers/fused_moe/router/dsv4_topk.py",
+  "plan": "microbench/nvidia_h200/kcampaign/plans/kc_dsv4_router_stage_probe.json",
+  "receipt": "profiler_output/kernel_dataset/nvidia_h200/dsv4_router_stage_probe_20261122/capture_receipt.json",
+  "production_or_evaluation_duration_consumed": false,
+  "scope": "Independent E256 source-body probes, not a complete router. Thirty-two distinct input rows and output accumulation prevent common-subexpression elimination. The 32-minus-0 differential includes one accumulation per body and excludes the common launch/output shell.",
+  "derived_services": {
+    "dsv4_e256_softplus_source_body": {
+      "unit": "one_warp_cta_source_body_per_second_per_subcore",
+      "zero_repetition_windows_ns": [640, 640, 640],
+      "32_repetition_windows_ns": [11584, 11552, 11552],
+      "zero_median_ns": 640,
+      "32_median_ns": 11552,
+      "per_body_ns": 341.0,
+      "rate_per_second": 2932551.319648094
+    },
+    "dsv4_e256_top6_selection_source_body": {
+      "unit": "one_warp_cta_six_round_source_body_per_second_per_subcore",
+      "zero_repetition_windows_ns": [672, 640, 672],
+      "32_repetition_windows_ns": [47264, 47232, 47264],
+      "zero_median_ns": 672,
+      "32_median_ns": 47264,
+      "per_body_ns": 1456.0,
+      "rate_per_second": 686813.1868131869
+    }
+  },
+  "held_out_cta_concurrency_checks": [
+    {
+      "ctas": 132,
+      "softplus": {"zero_median_ns": 704, "32_median_ns": 12800, "per_body_ns": 378.0},
+      "selection": {"zero_median_ns": 736, "32_median_ns": 48960, "per_body_ns": 1507.0}
+    },
+    {
+      "ctas": 384,
+      "softplus": {"zero_median_ns": 864, "32_median_ns": 12992, "per_body_ns": 379.0},
+      "selection": {"zero_median_ns": 928, "32_median_ns": 49088, "per_body_ns": 1505.0}
+    },
+    {
+      "ctas": 512,
+      "softplus": {"zero_median_ns": 960, "32_median_ns": 12928, "per_body_ns": 374.0},
+      "selection": {"zero_median_ns": 992, "32_median_ns": 49247, "per_body_ns": 1507.96875}
+    }
+  ],
+  "raw_root": "profiler_output/kernel_dataset/nvidia_h200/dsv4_router_stage_probe_20261122/raw/runs/kc_dsv4_router_stage_probe__v030/cases",
+  "cta384_raw_root": "profiler_output/kernel_dataset/nvidia_h200/dsv4_router_stage_probe_cta384_20261122/raw/runs/kc_dsv4_router_stage_probe__v030/cases",
+  "limitations": [
+    "E384 has no accepted differential and must not inherit these rates",
+    "softplus and selection are separate stages; bias, mask, normalization and complete-router residual services are not included",
+    "single-CTA measurements derive request-one service; 132/384/512-CTA captures bind or validate the exact per-SM concurrency requests without interpolation",
+    "no production router observation, whole-operator timing fit, best-window selection or multi-GPU evidence is used"
+  ]
+}

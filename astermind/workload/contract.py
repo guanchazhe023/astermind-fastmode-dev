@@ -265,6 +265,8 @@ def validate_reference_resolution(
                 f"request {rid}: ingress_id {ingress_id!r} must equal "
                 f"gateway_id {gateway_id!r} for access_mode='gateway_sgl'"
             )
+        if access_mode == "direct_user_sgl" and gateway_id is not None:
+            raise ValueError(f"request {rid}: direct_user_sgl requires gateway_id=null")
         if access_mode == "direct_user_sgl" and ingress_id != user_region_id:
             raise ValueError(
                 f"request {rid}: ingress_id {ingress_id!r} must equal "

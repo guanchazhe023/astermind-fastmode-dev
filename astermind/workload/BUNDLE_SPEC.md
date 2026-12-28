@@ -140,8 +140,8 @@ Each row contains exactly four fields:
 | Identity | `request_id` | string | Globally unique request ID |
 | Time | `arrival_time_s` | number | Absolute release time for legacy rows; nominal curve time for causal rows |
 | Geography | `user_region_id` | string | Region referenced by `regions.json` |
-| Access | `access_mode` | string | `direct_user_sgl` or `gateway_sgl` |
-| Access | `ingress_id` | string | Entry region or gateway ID |
+| Access | `access_mode` | string | Current experiments use `gateway_sgl` |
+| Access | `ingress_id` | string | Gateway ID in current experiments |
 | Access | `gateway_id` | string or null | Gateway ID for gateway access |
 | Model | `model_family` | string | Requested model family |
 | Tokens | `prompt_tokens` | integer | Complete model input represented by the request |
@@ -240,7 +240,7 @@ Reference adapter derivations:
 - `user_region_id` resolves through `regions.json`.
 - `gateway_id` resolves through `gateways.json` when non-null.
 - For `gateway_sgl`, `ingress_id == gateway_id`.
-- For `direct_user_sgl`, `ingress_id == user_region_id`.
+- The current replay adapter routes legacy rows without a gateway through the nearest gateway by great-circle distance unless overridden.
 
 ## `timebin_demand.csv`
 

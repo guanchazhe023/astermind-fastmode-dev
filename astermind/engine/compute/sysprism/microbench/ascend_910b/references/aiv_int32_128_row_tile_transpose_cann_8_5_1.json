@@ -1,0 +1,41 @@
+{
+  "service": "aiv_int32_128_row_tile_transpose",
+  "lookup_policy": "exact_only",
+  "request_size_unit": "tile_columns",
+  "service_time_unit": "ns_per_request_per_aiv",
+  "service_time_ns_by_request_size": {
+    "16": 350.41666666666663,
+    "32": 590.5208333333333,
+    "48": 830.4166666666667,
+    "64": 1070.7291666666667,
+    "80": 1310.5208333333333,
+    "96": 1550.625,
+    "112": 1790.5208333333335,
+    "128": 2030.5208333333333,
+    "144": 2276.041666666667,
+    "160": 2532.916666666667,
+    "176": 2789.375
+  },
+  "production_or_evaluation_duration_consumed": false,
+  "software": "CANN 8.5.1, Ascend910B2",
+  "scope": "Reorder 128 rows of INT32 in UB. Two 16x16 halfword transposes with eight strided UB moves between them. Tile columns give both repeat counts. First transpose src/dst repeat strides 1/16, second 16/16. Each move has nburst equal to tile columns, burst length 2, src/dst strides 0/14. Only live global rows need input loads/output stores. GM and dispatch are outside the measured interval.",
+  "capture": "profiler_output/kernel_performance/microbench/ascend_910b/unified_grouped_merge_20261128/transpose_s11_2.tar.gz",
+  "capture_sha256": "2e9572f82b659ba791ede0795bea92a03be36a3313c4b585ce774ca51ad7c890",
+  "file_sha256": {
+    "SOURCE.sha256": "043a70c423ddbce28010a7bea1efd9367e65e77e15229f33fb0394fa10029cb7",
+    "transpose_s11_kernel.cpp": "17c2591d082fa85664ecb4f73eb79a26d36aa8f824b9bd37f2bab638daebc626",
+    "transpose_s11_main.cpp": "f11f7808876dd471753d57a90610ece8ca85cd559b631f35cbc55cf1d11f5c18",
+    "device_aiv.o": "e87ef5de637dca17d67652c1292cac136cd4668a243ae3c7b2760f6a370d070b",
+    "full.csv": "a2b2abbd246d2a682b91da2c860faadfadc49d2c840ede301c69d4fe080c3018",
+    "analyze.py": "6bb2f89a1d47ffaa2e9d00dd81f99b8bdc5be306dd94ff9e22659a49d3306047",
+    "plan.json": "6f03fa28b6030727a816ceadf423216e8e7d9dd5c5671800e13c1eb571eacd6f"
+  },
+  "clock_ns_per_tick": 20,
+  "validated_workers": [
+    1,
+    23,
+    48
+  ],
+  "max_heldout_ape": 0.0010393466963623946,
+  "method": "Validate one complete 128-row transpose and guard words for every value pattern and launched worker. Measure the paired incremental time for the 32-to-128-call window in the first two measurement rounds at one AIV. Validate with an independent round, value pattern, other grids and 128-to-256 calls."
+}

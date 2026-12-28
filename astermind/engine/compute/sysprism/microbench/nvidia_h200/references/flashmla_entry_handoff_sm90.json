@@ -1,0 +1,102 @@
+{
+  "hardware_id": "nvidia_h200",
+  "geometry": {
+    "threads": 384,
+    "active_ctas": 64,
+    "slots": 66,
+    "query_extent": 2
+  },
+  "services_ns": {
+    "entry_to_index_address": 592.0,
+    "notification": 64.0,
+    "first_consumer_warm": 3040.0,
+    "first_consumer_after_weight_stream": 4032.0
+  },
+  "production_or_evaluation_duration_consumed": false,
+  "evidence": {
+    "source": "microbench/nvidia_h200/synchronization/flashmla_entry_handoff.cu",
+    "source_sha256": "1aea87e73faf127f8baa4d15d1f20a4d3b73fe99fd4a6c81c06b800ccf918e0c",
+    "raw_directory": "profiler_output/kernel_performance/microbench/nvidia_h200/flashmla_entry_handoff_20261207/dependent",
+    "csv_sha256": "7d9c058cff99cafc565aad6e055a03aeef515b0c67f25b884b81918952f2eb64",
+    "binary_sha256": "9a3696ba32c69ebf589e6c4b3229bc5467bb839a7625c9b53d580a7413e7b552",
+    "probe_sass_sha256": "b253e79fc8980c291d40ec352acd0ced85f5bf3f8474f4287c9d048f47588e01",
+    "reduction_sha256": "fac0364c888726c6fddbaa3364a8606964cb068f5b724ce44f3df79566c3c1c0",
+    "method": "Four warmups, 20 trials. Median over trials of the within-trial median across 64 active CTAs. Entry uses latest sparse index element offset ready minus earliest entry across four producer warps. Notification uses latest consumer scale read minus latest producer timestamp after the publication fence, across four warps on either side.",
+    "scope": "The original synthetic entry omits native Q TMA and register reallocation. Its duration is superseded by entry_with_q_transfer below. The original notification control publishes separate slabs then requires the ready shared scale operand; its post-publication interval is unchanged.",
+    "compiled_source_reference": "microbench/nvidia_h200/references/flashmla_splitkv_dependencies_sm90.json",
+    "compiled_source_reference_sha256": "b94c84a70360d2fdf140b846dad6048580ee862377b10eef103be2cd25615902",
+    "local_pv_hgmma_pc_hex": [
+      "7d10",
+      "7f10",
+      "7f80",
+      "7ff0"
+    ],
+    "local_final_wait_pc_hex": "8000",
+    "barrier_arrive_pc_hex": "8010",
+    "consumer_barrier_pc_hex": "1210",
+    "consumer_pv_hgmma_pc_hex": [
+      "1ba0",
+      "1c20",
+      "1ca0",
+      "1d20"
+    ],
+    "composition": "Both warpgroups drain each HGMMA before issuing the next. Price four independent RS and four independent SS completions using fa3_mla_mechanisms. The consumer starts after the local PV and notification.",
+    "entry_with_q_transfer": {
+      "raw_directory": "profiler_output/kernel_performance/microbench/nvidia_h200/flashmla_actor_cache_states_20261207/matched",
+      "prefix_source": "prefix/splitkv_mla.cuh",
+      "prefix_source_sha256": "6f0e3b0f5260f004e610f990510f6187e38ea2b4a163cdc59d170fca00f4986d",
+      "wrapper_source_sha256": "8c7665b0cae5595ded5d6f0c2437a1b34205f27f901d9d78e80ef4ab67d5c160",
+      "binary_sha256": "eebae11e66ae6a8200e6c14fc7211cdd599c1fe1a6be216e482935886b32bb34",
+      "sass_sha256": "55df4b4bb8ae04df5c863e1624a07a50869a0a3742e97bb5e3749feafedacfb5",
+      "raw_control": "prefix_only.json",
+      "raw_control_sha256": "95ebfea8c9cac91794acc01bcb622c3547710963ea87405d1927bc84885a13b5",
+      "mechanism": "Compiled native ABI scheduler and first-pointer arithmetic with five initialized barriers, nine Q TMA loads, 192/160/152 register handoff and 168 allocated registers per thread. No KV payload, matrix instruction, attention reduction, or output stage. For a fixed CTA take latest ready among its four producer warps minus earliest entry across them; retain trial median across 64 active CTAs and then median of twelve trials. Fixed verification reads all four known synthetic indices after the ready timestamp.",
+      "half_sm_handoff_allocation_registers": 168,
+      "warm_after_weight_ns": 640.0,
+      "displaced_after_weight_ns": 592.0,
+      "selected_rule": "Use the smaller paired preparation median as a readiness floor. Q service competes with KV in the existing predictor."
+    },
+    "indexed_first_consumer": {
+      "raw_directory": "profiler_output/kernel_performance/microbench/nvidia_h200/flashmla_actor_cache_states_20261207/joined_transfer",
+      "source": "source/splitkv_mla.cuh",
+      "source_sha256": "3a39cfdebdbcd8e52718361f16f421f6117e7c7ef453b3a6b72123cd13bcdfd2",
+      "runner": "case.py",
+      "runner_sha256": "2d4e794dfb4f5a4ba9fdc0a7dc14db40dfb6050ca71dc7a04cf08d0e42f2a6fb",
+      "binary_sha256": "b933b32f7554aaa6486b39ed48a60d487043619840f05b461ce7638e86a48c5a",
+      "sass_sha256": "4c859e8553b4794ebc8db1f4ec9b63238674740feb7914c8f8910b9fa21167a5",
+      "raw_gzip_sha256": "0fd5c61dea6cf19cf937a29d45b3b65732ed5e1b936abf62a346562d328b05b0",
+      "reference_program": "Independent 168-register 384-thread CTA. Retains scheduler/decode entry, nine Q TMA transactions, FP8 gather/dequant, initial shared-buffer availability, validity-mask loads and all 128 producer arrivals. Replaces every math warpgroup with register allocation, ready barrier and a data-dependent first shared load. The compiler emits zero HGMMA, 36 vector shared stores and zero spills. Twelve trials at each preparation, after four warmups, with every returned BF16 half checked.",
+      "preparation": "Equal 72 MiB cp.async.cg stream in both cells. Read a further equal-size synthetic packed buffer, selecting either the actual KV buffer or disjoint addresses. Rewarm Q, indices and scheduler records identically.",
+      "method": "For each active CTA, latest first-value timestamp from all four consumer warps minus earliest entry of the producer and consumer warps. Use the maximum of the 64 CTA elapsed values per trial and the median of twelve trials. For the all-valid one-panel scope this complete interval supersedes the standalone scheduler and gather terms.",
+      "native_stage_duration_consumed": false,
+      "per_trial_max_warm_ns": [
+        3040,
+        3072,
+        3008,
+        3040,
+        3008,
+        3008,
+        3040,
+        3040,
+        3008,
+        3040,
+        3040,
+        3040
+      ],
+      "per_trial_max_after_weights_ns": [
+        4096,
+        4000,
+        4000,
+        4032,
+        4032,
+        4000,
+        4128,
+        4000,
+        4128,
+        4064,
+        4064,
+        3968
+      ]
+    }
+  }
+}

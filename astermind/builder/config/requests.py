@@ -4,7 +4,20 @@ from pydantic import model_validator
 from astermind.common.contracts import Contract, Identifier, Nanoseconds
 from .deployment import Positive
 
+class ReplayAccess(Contract):
+    """Optional access and release data on a native request imported from a bundle."""
+    user_region_id: Identifier
+    gateway_id: Identifier | None = None
+    ground_delay_ns: Nanoseconds = 0
+    after_request: Identifier | None = None
+    gap_ns: Nanoseconds = 0
+    history_limit: Nanoseconds
+    output_bytes: Nanoseconds
+    visible_tail_tokens: Positive | None = None
+
+
 class Request(Contract):
+    replay: ReplayAccess | None = None
     id: Identifier
     arrival_ns: Nanoseconds = 0
     user_device: Identifier
@@ -17,6 +30,12 @@ class Request(Contract):
     context_id: str | None = None
     parent_context_id: str | None = None
     prefix_hit_tokens: Nanoseconds = 0
+
+    @property
+    def response_tokens(self):
+        if self.replay and self.replay.visible_tail_tokens is not None:
+            return min(self.output_tokens, self.replay.visible_tail_tokens)
+        return self.output_tokens
 
     @model_validator(mode="after")
     def validate_history(self):

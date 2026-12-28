@@ -38,7 +38,7 @@ def direct_ep_matrices(calls, execution, pool_name, step_id, *, replica_tokens=N
         if source is None:
             continue
         transfer = call.kernel_spec.transfer
-        if source.kind is WorkloadKind.FUSED_MOE:
+        if source.kind == WorkloadKind.FUSED_MOE:
             attrs = source.attributes
             invocation = attrs["moe_invocation_id"]
             prior = expert_calls[invocation].setdefault(call.rank, source)

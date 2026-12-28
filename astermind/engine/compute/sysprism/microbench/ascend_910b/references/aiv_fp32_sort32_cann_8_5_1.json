@@ -1,0 +1,144 @@
+{
+  "service": "aiv_fp32_sort32",
+  "hardware_id": "ascend_910b",
+  "software": "CANN 8.5.1, Ascend910B2",
+  "request_size_unit": "fp32_score_int32_id_records",
+  "service_time_unit": "ns_per_request_per_aiv",
+  "lookup_policy": "exact_only",
+  "production_or_evaluation_duration_consumed": false,
+  "service_time_ns_by_request_size": {
+    "32": 19.375,
+    "64": 28.75,
+    "96": 37.291666666666664,
+    "128": 46.875,
+    "160": 54.89583333333333,
+    "192": 64.58333333333334,
+    "256": 82.29166666666667,
+    "320": 99.89583333333334,
+    "384": 117.70833333333333,
+    "512": 153.33333333333331,
+    "640": 188.85416666666669,
+    "768": 224.47916666666669,
+    "1024": 295.4166666666667,
+    "1280": 366.6666666666667,
+    "1728": 491.14583333333337,
+    "2048": 579.8958333333333,
+    "2560": 722.1875,
+    "2752": 775.625,
+    "2912": 819.4791666666667,
+    "3424": 961.7708333333333,
+    "4096": 1148.8541666666665,
+    "4832": 1352.7083333333333,
+    "4864": 1362.0833333333335,
+    "4960": 1388.3333333333333,
+    "5120": 1433.3333333333333,
+    "5472": 1530.5208333333335,
+    "6080": 1700.2083333333333,
+    "6112": 1708.3333333333333
+  },
+  "scope": "One PIPE_V-fenced instruction on aligned, UB-resident operands. A V-to-S handshake completes the vector stream at both scalar timestamps. The 32/128 call increment is checked using an independent round and a 128/256 call window at one and 48 AIVs.",
+  "captures": [
+    {
+      "capture": "profiler_output/kernel_performance/microbench/ascend_910b/unified_grouped_merge_20261128/fullload_1.tar.gz",
+      "capture_sha256": "e0caab95afd9edde722b9b9a6a4a45332da1409d012ff15e14028746319639a8",
+      "source_lock_sha256": "a2e927fbd29b76450065eb07071fd9505b088b76836976c286a48fa2c68bfaab",
+      "qualification_script_sha256": "ac1f815e3f98b94ddb92dc4ff86678caebd0ff5a828edae1dd4a83c888ba7910",
+      "device_object_sha256": "f66106b63a9a003f98ae5c7cb6771f62cdc3a16183b018fb9e5093c5bb6abcb3",
+      "raw_csv_sha256": "2b544190d377575b5b12e7e7a9456c431a24debbc8fe6f15409277df1e8bd1be",
+      "request_sizes": [
+        160,
+        320,
+        640,
+        1280,
+        2048,
+        2560,
+        4096,
+        5120
+      ]
+    },
+    {
+      "capture": "profiler_output/kernel_performance/microbench/ascend_910b/unified_grouped_merge_20261128/service_controls_1.tar.gz",
+      "capture_sha256": "507596bddfb134741389f96bf28d535d21c6a6ed8eb4f4b75d676066a55b1850",
+      "source_lock_sha256": "a9f131a58016ecd9dcae730838cfefcf6afcbb60c50dd23776d82b0f6f69285b",
+      "qualification_script_sha256": "ac1f815e3f98b94ddb92dc4ff86678caebd0ff5a828edae1dd4a83c888ba7910",
+      "device_object_sha256": "f66106b63a9a003f98ae5c7cb6771f62cdc3a16183b018fb9e5093c5bb6abcb3",
+      "raw_csv_sha256": "33ef70413981fc4f6d671d5b8e64daaeca9f2aee552f88b56cfbded25fae5665",
+      "request_sizes": [
+        32,
+        64,
+        96,
+        128,
+        192,
+        256,
+        384,
+        512,
+        768,
+        1024
+      ]
+    },
+    {
+      "capture": "profiler_output/kernel_performance/microbench/ascend_910b/unified_grouped_merge_20261128/workspace_sort_1.tar.gz",
+      "capture_sha256": "089aa17d72671e15f2f6637a30e21629992d91bc3b32aab7abdf99c7e3aaba2d",
+      "source_lock_sha256": "5af9d4e5eec8163df616ed29e0f4fc2022efc0fca1e5b74ee6ca82fdc8cf1498",
+      "qualification_script_sha256": "ac1f815e3f98b94ddb92dc4ff86678caebd0ff5a828edae1dd4a83c888ba7910",
+      "device_object_sha256": "52b4ed0cf69560f8d10b8d9d3d25c403209fdd21ddae5436cb8c3a40fa538f78",
+      "raw_csv_sha256": "2133921c996770121be4ecb35220999ce4aee859e04faefd6998e5c542d4c82a",
+      "request_sizes": [
+        1728,
+        2752,
+        2912,
+        3424,
+        4832,
+        4960,
+        5472,
+        6080,
+        6112
+      ],
+      "source_and_destination_record_offsets": {
+        "1728": [
+          0
+        ],
+        "2752": [
+          0
+        ],
+        "2912": [
+          0
+        ],
+        "3424": [
+          0
+        ],
+        "4832": [
+          0
+        ],
+        "4960": [
+          0
+        ],
+        "5472": [
+          0
+        ],
+        "6080": [
+          0
+        ],
+        "6112": [
+          0
+        ]
+      }
+    },
+    {
+      "capture": "profiler_output/kernel_performance/microbench/ascend_910b/unified_grouped_merge_20261128/legacy_4864_1.tar.gz",
+      "capture_sha256": "00c948ec5d43d7db973abe2a871b10c5fe1cbb9acf0ca813649de6a2519f2dd6",
+      "source_lock_sha256": "ed159b5a4c6a29ba66d16689e081597cf69575197425d934286d13bfe8be15b1",
+      "qualification_script_sha256": "ac1f815e3f98b94ddb92dc4ff86678caebd0ff5a828edae1dd4a83c888ba7910",
+      "device_object_sha256": "52b4ed0cf69560f8d10b8d9d3d25c403209fdd21ddae5436cb8c3a40fa538f78",
+      "raw_csv_sha256": "d957b2ccbf2527b27564f8d583b2d10b7dc28a4d3946e63c2eaa6f994e3bf120",
+      "request_sizes": [
+        4864
+      ],
+      "source_and_destination_record_offsets": {
+        "4864": [
+          0
+        ]
+      }
+    }
+  ]
+}

@@ -1,0 +1,29 @@
+{
+  "hardware_id": "nvidia_h200",
+  "production_or_evaluation_duration_consumed": false,
+  "domain": {
+    "grid": 132,
+    "threads": 640,
+    "page_keys": 64,
+    "head_dim_bytes": 128,
+    "producer_warps": 4,
+    "active_ctas_min": 32,
+    "active_ctas_max": 64
+  },
+  "warm_indexed_ns": 1224.0,
+  "evidence": {
+    "folder": "profiler_output/kernel_performance/microbench/nvidia_h200/paged_index_first_tile_20261207",
+    "source": "microbench/nvidia_h200/memory/l2/paged_tma_first_tile.cu",
+    "sha256": {
+      "probe.cu": "a5945383576446185d0e5931839339be336b1dc5c1c68efe20f2988ad456cc52",
+      "probe": "acdb253edf669512693041ea0a8bdb995b89ac667b3ac4373c8fb0366ea41722",
+      "capture.csv.gz": "b872cd5fe813e4d66f444123a30cc732140712cb5b2eab070976decb2f4e8296",
+      "capture.json": "95a7f6f544e7d555d6c094292da2e007afbe15763b09a7a95feeca061c274b97",
+      "summary.json": "9f5549114c22947dba080efac944ba1f0ec67319b0a48e65e3be709866724dc8",
+      "registration.json": "8ce66148c57e5d6b11e58d687abad77436aa4b2e9fe15d967a34c9c9835badf1"
+    },
+    "reduction": "For each cache preparation, median across 32, 60 and 64 active CTAs of the indexed trial medians. Each trial takes the median across active CTAs of the earliest producer to latest page and scale return. Both controls warm metadata. The displaced run writes a disjoint 128 MiB buffer before fetching the pages.",
+    "limits": "Two independent contiguous tensor maps for keys and scales. Synthetic warm metadata, one 64-key page per producer, zero query or matrix work. Measured time starts after barrier initialization."
+  },
+  "displaced_indexed_ns": 1984.0
+}

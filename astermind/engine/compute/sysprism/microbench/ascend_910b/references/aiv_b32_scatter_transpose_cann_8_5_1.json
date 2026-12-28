@@ -1,0 +1,82 @@
+{
+  "service": "aiv_b32_scatter_transpose",
+  "hardware_id": "ascend_910b",
+  "software": "CANN 8.5.1, Ascend910B2",
+  "request_size_unit": "packed_b32_list_geometry",
+  "service_time_unit": "ns_per_request_per_aiv",
+  "lookup_policy": "exact_only",
+  "service_time_ns_by_request_size": {
+    "2203586670594": 25.000000000000004,
+    "2203989323781": 25.0,
+    "2267776290821": 24.895833333333332,
+    "4466799546377": 25.000000000000004,
+    "5502255779843": 25.000000000000004,
+    "6601633198082": 25.104166666666668,
+    "6602035851269": 25.0,
+    "6602706939914": 25.0,
+    "6665822801933": 24.895833333333336,
+    "8800656461826": 24.895833333333336,
+    "8801059115013": 28.229166666666664,
+    "8801730203658": 24.895833333333332,
+    "8864846057489": 28.229166666666664,
+    "9900302307331": 25.104166666666668,
+    "10999679725570": 25.104166666666668,
+    "11000082378757": 32.91666666666667,
+    "11000753467402": 25.104166666666668,
+    "11063869313045": 32.70833333333333,
+    "13262892568601": 25.0,
+    "15398799994890": 26.145833333333336,
+    "17660939079713": 45.9375,
+    "18696395362307": 29.375,
+    "19795772780546": 30.520833333333336,
+    "19796175433733": 50.625,
+    "19859962335269": 50.625,
+    "22058985590825": 32.70833333333333,
+    "33054101868605": 43.854166666666664,
+    "39651171635273": 50.729166666666664,
+    "44049218146385": 99.27083333333333,
+    "55044334424165": 121.77083333333334,
+    "77034566979725": 88.22916666666666
+  },
+  "production_or_evaluation_duration_consumed": false,
+  "request_encoding": "r<<40 | srcRepStride<<32 | dstRepStride<<24 | (srcPitch/8)<<12 | dstPairPitch/8; pitches in INT32 values, strides in 32-byte blocks; address lists use 16 source rows and eight destination pairs with an 8-element intra-pair offset.",
+  "stage_scope": "Single 16x8 INT32 VNCHWCONV request with 16 source/destination lane addresses and explicit repeat block strides, or one directional local DataCopy with the native block/stride fields. The source and destination use the same half-UB spacing as the operator. No tiler, GM dataflow, complete tile program or production operator is timed.",
+  "completion_scope": "Increment over matched empty control with PIPE_V after each isolated local instruction and V_S at the clock boundary. GM transfers, metadata, other instructions and production overlap are outside the measurement.",
+  "method": "Identical empty and instruction windows. A vector pipe barrier after each call, symmetric vector-to-scalar completion at clock boundaries. Positive work-minus-empty increments, 20% relative error across both call windows, heldout rounds, patterns, and grids. Validate each mapped lane, guard and output payload. Failed cells retain their source-domain gap.",
+  "rounds": {
+    "warmup": [
+      0
+    ],
+    "derive": [
+      1,
+      2
+    ],
+    "held_out": [
+      3
+    ]
+  },
+  "calls": [
+    32,
+    128,
+    256
+  ],
+  "clock_ns": 20,
+  "worst_heldout_ape": 0.021186440677966198,
+  "qualified_geometry_count": 31,
+  "capture": "profiler_output/kernel_performance/microbench/ascend_910b/unified_grouped_merge_20261128/transpose_s13_1.tar.gz",
+  "capture_sha256": "45bbd1eae01da97eec687b1502d4ff9c880d94377b09d23a0c08bd7ec200afef",
+  "raw_csv_sha256": "72238e1f33dde59a33af563252d4c823a0cc5884d2e4ec1126a084b794b3af5b",
+  "device_object_sha256": "d03f9df1975a98e64b812e04fc3c407c9b9320f64e5be5df0cb07fe26b31aaef",
+  "source_lock_sha256": "711380b82281b9bdb7d26684f93b3c97bd5d88783e558e0ce45abf69559a8f16",
+  "plan_sha256": "51236f05e32b513d26f398cde9f3dc8af5047b32624a68f515cfa0d36d281fdf",
+  "analysis_script_sha256": "c2370576fc913466ef16e91e6380c888afeb45830f9f94240987418d3f67da77",
+  "kernel_source_sha256": "6ccbad04d3cd64d56c5ad2681a6045ca6559d29b9b356b33a0326cd6f40ed424",
+  "source_archives_sha256": {
+    "profiler_output/source_snapshots/unified_kernel_execution_20261127/legacy_range_transpose_8_5_1.tar.gz": "091f3337647746ca4c148bb553f1f12cfe0375f70b7a769d860e0b6f17d04d47"
+  },
+  "installed_headers_sha256": {
+    "kernel_operator_vec_transpose_intf_impl.h": "071396c7bbbf926be337d275def493848d5e32cc1387ec2cadef190edf41304e",
+    "dav_c220/kernel_operator_vec_transpose_impl.h": "269404ec6ddea8c13e497d5f97f25a2dedf32f2a0d3d27c36cb786d850d13a10"
+  },
+  "host_tiler_sha256": "87bd6bdcff8943f75ccd182209f3f595cf7377598e4713d8ca20bf3404d6c1fe"
+}

@@ -1,0 +1,58 @@
+{
+  "schema_version": 1,
+  "hardware_id": "nvidia_h200",
+  "mechanism": "serialized_shared_record_walk",
+  "timer_domain": "clock64_sm_cycles",
+  "independent_control": {
+    "directory": "profiler_output/kernel_performance/microbench/nvidia_h200/flashmla_independent_20261207/attempt_01",
+    "source": "microbench/nvidia_h200/memory/lsu/serialized_shared_record_walk.cu",
+    "source_sha256": "79a05ca35ec9260ebdb4c1ad28d46bd7355aa14f480eecd4c32fc7130a54e1c9",
+    "executable_sha256": "ea8388c2021d8455d83def5be407bd7e0e1f81882bf8190ad943038ea44cce53",
+    "csv_sha256": "5e7fa272bd99916952b947ac19f9520944ebff7445c76f74eaec5027ecbe7ce8",
+    "sass_gzip_sha256": "19ea37f04e07b58b286fe2e91c599ab95dc85af3c81ca0711301f9f76fd6aab9",
+    "compilation": "CUDA 13.0.88 -O3 -arch=sm_90a",
+    "method": "Difference of per-geometry median same-CTA body cycles at 132 and 66 records divided by 66. Replaying all six SASS paths with encoded delays and scoreboard dependencies reproduces these slopes.",
+    "steady_cycles_per_record": {
+      "dependent_lds_counts": [0, 1, 3],
+      "without_publication": [29, 30, 87],
+      "with_publication": [57, 74, 132]
+    },
+    "shared_load_result_cycles": 23,
+    "taken_loop_backedge_extra_cycles": 5,
+    "global_store_128_source_release_cycles": 24
+  },
+  "compiled_source": {
+    "vllm_commit": "ced6857afa0ea7b2e3f0846a62e1394e90f15607",
+    "flashmla_commit": "0eee43b12f034b657133cf2afca6a72ebb6efccf",
+    "translation_unit_sha256": "8277e8423104481268087836e6d984929304b446275342c6a5dc5d3ccec4ec69",
+    "extension": "vllm/_flashmla_C.abi3.so",
+    "extension_sha256": "79cb718b1bf2294d2c0528f513e91ec9a6f9aa1ff16f00464fc93fad478ec027",
+    "elf": "_flashmla_C.abi3.1.sm_90a.cubin",
+    "elf_sha256": "325169894d8f2800801eb8573649dac4514f8573ab5a7b884b2806952758d1fa",
+    "symbol": "_ZN4smxx6decode23get_mla_metadata_kernelE24GetDecodeSchedMetaParams",
+    "registers_per_thread": 35,
+    "grid": [1, 1, 1],
+    "block": [32, 1, 1],
+    "executing_lanes_in_record_loop": 1,
+    "record_loop_pc_hex": ["1ee0", "2440"]
+  },
+  "applicability": {
+    "source_batch": 1,
+    "fixed_topk": 2048,
+    "kv_panel_rows": 64,
+    "slot_counts": [66, 132],
+    "dynamic_topk": false,
+    "extra_cache": false
+  },
+  "scheduler_paths": {
+    "partial": {"warp_instruction_positions": 65, "shared_loads": 5, "encoded_cycles": 225, "lds_wait_cycles": 79},
+    "finish": {"warp_instruction_positions": 76, "shared_loads": 5, "encoded_cycles": 259, "lds_wait_cycles": 84},
+    "empty": {"warp_instruction_positions": 55, "shared_loads": 4, "encoded_cycles": 182, "lds_wait_cycles": 63}
+  },
+  "composition": "Use source partitions for path counts and the backedge once between records. Apply the record body as an execution floor competing with aggregate resource demand. Launch overhead follows normal hardware dispatch.",
+  "limitations": [
+    "Only the encoded schedule and shared-load scoreboard waits are included in the floor. The standalone STG.128 source-release control is retained for comparison and excluded from Forward.",
+    "Prologue, terminal split-prefix publication, global-store queue and completion, and other batch, top-k and slot control paths remain unbound.",
+    "The computed body cycles depend on the bound cubin. No native scheduler elapsed time is an input."
+  ]
+}

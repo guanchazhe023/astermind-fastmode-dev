@@ -1,0 +1,46 @@
+{
+  "hardware_id": "nvidia_h200",
+  "threads_per_cta": 1024,
+  "sm_cycles_per_round": {
+    "distributed_increment": 35.25,
+    "returned_ticket": 69.41071428571428,
+    "cta_barrier": 77.08928571428572,
+    "vector_prefix_4096": 810.7142857142857,
+    "ticket_and_index_store": 274.5892857142857
+  },
+  "production_or_evaluation_duration_consumed": false,
+  "evidence": {
+    "raw": "profiler_output/kernel_performance/microbench/nvidia_h200/selection_cta_primitives_20261207",
+    "sha256": {
+      "microbench/nvidia_h200/memory/shared/selection_cta_primitives.cu": "4e795f983dc20515e3b256d17ddd7cc6d67d0b479b573af2d1e5698e7d70316b",
+      "probe": "f2e3f9c9a166211b0bdcb233a4f31fbcc92456db0aadb5a80a7c8d3a4a3d8287",
+      "probe.sass": "81e5a3a526ac1b7dd9108b46e35d2136d45f9fa20f95c7f7a1aca46788fdbe78",
+      "capture.csv.gz": "57749713fc5d958de9bb15d26d35676a4b41266cddf8c6d88e5866ab73a7e8dd",
+      "inspect.cubin": "21174064ca207abde5bc7e0da18276d2d79cec6df32297220ad78c17e8e2043b",
+      "inspect.sass": "12b1f4365833401a82aaeea49abe134c72df97c477be21c8ed2cbfd30feb14f8",
+      "reduce.py": "494d5582044574c6e17cc5698b1d05645ac0dd8bb9e8700f982ac82ad3709881",
+      "summary.json": "e1beb34e0362c3456697d24adc1c3f7309d893634345405cf40e81fabbdcfd9e"
+    },
+    "scope": "One block per row, two active blocks. Full-warp returned tickets use warp-aggregated ATOMS.ADD and SHFL.IDX. Uniform distinct keys in each warp use ATOMS.POPC.INC.32. Median trial slopes from 4 to 32 rounds after warmup. Four-way strided active lanes and 16 rounds provide controls. These reference throughputs omit real histogram collisions and divergent scatter.",
+    "source": "vLLM v0.30.0 csrc/libtorch_stable/{cooperative_topk,topk_histogram_4096}.cuh, locally instantiated SM90a cooperative_topk_cs8<2048>. After dependent row length, the short-row branch at 10dc0 executes only on cluster rank zero. Mandatory barriers at 10fb0,11ce0,11fc0,121d0. Ordered-key conversions and bin selection require at least ten warp instructions per 32 scores in both passes; see first histogram window 110d0\u201311180 and scatter 12240\u2013122e0. Four 32-bit bins per thread precede the five-level scan. Additional tie work depends on score values.",
+    "prefix_and_scatter": {
+      "raw": "profiler_output/kernel_performance/microbench/nvidia_h200/index_histogram_phases_20261207/output_reservations",
+      "sha256": {
+        "probe.cu": "05215d485e239be961ff177f07b9dd6d81e1932b8966acd3cf075d7f92a95b72",
+        "probe": "aafc815f42cf5eaeb5c14ee309b36e92dac28ba9eab8dc4c7604b63eda706bb3",
+        "capture.csv.gz": "3111bf2b24b3a55315c8c1f59042d9a4e2e3dd88c57926f87332da0bdeb2653c",
+        "summary.json": "a5de07c274ef1db62159d56ce3796b97d7c7deaff048a10ac2d0e5b14b181a60",
+        "registration.json": "6d3079be714f052f1954a4a343b5331f1f28969f5952ba2c4473e67fcf4192e7",
+        "release.json": "90f956c06dfc36ab9ece50281d0a199d2e7d07a9633e34598404cafbcde4fc54"
+      },
+      "scope": "Two independent 1024-thread CTAs. Per CTA-iteration vector load of four 32-bit bins per lane, warp prefix, interwarp subtotal exchange, threshold search and two barriers. Separate independent control appends 1024 indices through a shared counter to consecutive global output, using full warps. Cycle slope across 4 and 32 iterations, midpoint at 16. Dispersed lanes and additional tie refinement are not priced from evaluation."
+    },
+    "short_row_sass_paths": {
+      "source": "same inspect.sass as the source binding above, cooperative_topk_cs8<2048> short path",
+      "histogram": "Sixteen unrolled F2F.F16.F32 to ATOMS.POPC.INC segments at 0x10ff0 through 0x11cc0. Each issues at least 10 instructions with minimum 41 encoded wait cycles. Reaching the next group requires at least the five-cycle branch.",
+      "scatter": "Each of two compiled variants has 16 unrolled F2F.F16.F32 entries (start 0x12240 or 0x15820; final group 0x154e0 or 0x18790). From conversion to reconvergence the shortest paths without an index or candidate write require at least 13 instructions and 76 encoded cycles; paths issuing STG or STS need at least 28 instructions. Reaching the next group also requires index advance, range predicate and guarded branch.",
+      "refinement": "Only GLM with explicit source_tie_refinement_policy=capacity_bound uses this four-pass, 2048-candidate extension. The comparison with 0x41 at 0x18b20 selects the large-tie route. The 256-bin radix loop contains six BAR.SYNC at 0x18d50, 0x18e40, 0x19050, 0x19320, 0x19d60 and 0x19dc0. The two setup barriers are at 0x18ac0 and 0x18ca0. In each pass both five-SHFL.UP dependent scans survive, at 0x18ec0 through 0x18fd0 and 0x190c0 through 0x19220. The candidate buffer is in shared memory and previous winners are not written again. The policy bounds counts, not actual elapsed latency. Actual ties and their placement are unknown.",
+      "additional_source": "microbench/nvidia_h200/references/warp_integer_dependencies_sm90.json"
+    }
+  }
+}

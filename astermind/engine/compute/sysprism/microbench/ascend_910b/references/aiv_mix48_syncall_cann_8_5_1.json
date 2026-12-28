@@ -1,0 +1,63 @@
+{
+  "service": "aiv_mix48_syncall",
+  "lookup_policy": "exact_only",
+  "request_size_unit": "participants",
+  "service_time_unit": "ns_per_collective",
+  "service_time_ns_by_request_size": {
+    "48": 1340.0
+  },
+  "production_or_evaluation_duration_consumed": false,
+  "software": "CANN 8.5.1, Ascend910B2",
+  "task_kind": "MIX_AIV_1_0",
+  "scope": "One 48-participant SyncAll following converged entry. The service is the maximum same-worker t2 minus t1, once for the entire grid. Launch, producer/consumer work, and arrival skew are separate.",
+  "source": "microbench/ascend_910b/runtime/synchronization/workspace_visibility_kernel.cpp",
+  "source_sha256": "be2e0abf44fdd2ad0cf53e6c3649a02cecc5f9e717541a4e753e2032ef6eb849",
+  "driver": "microbench/ascend_910b/runtime/synchronization/workspace_visibility_main.cpp",
+  "driver_sha256": "0b17534d439b1e7c8b794a3b584133ef82d56bab8641ed1bd7d6e032f75cac96",
+  "capture": "profiler_output/kernel_performance/microbench/ascend_910b/unified_grouped_merge_20261128/workspace_visibility_1.tar.gz",
+  "capture_sha256": "bb71c5b73f092287a858cc059153d5c851516fcfb3eca8a4dd170d1086d92766",
+  "source_lock_sha256": "f63b11595210f4e71e281db0b67b5a5684cac417d33ead835ecbde0efb95b9e8",
+  "raw_csv_sha256": "9eb34a8c8ce3991d66a3210136b5e0e1e3a296e7a5ed4cf058a8c8492a9b1eb3",
+  "analysis_sha256": "57d087b67d4d8448c9ec6e2619d3c007a243cc9d43a3d53a78120d4dd1d1def5",
+  "clock_ns_per_tick": 20,
+  "mode": 0,
+  "training_rounds": [
+    1,
+    2,
+    3
+  ],
+  "heldout_rounds": [
+    4,
+    5,
+    6
+  ],
+  "label_training_medians_ticks": [
+    67,
+    67,
+    68,
+    67,
+    67,
+    66,
+    67,
+    66,
+    68,
+    66,
+    68,
+    67
+  ],
+  "label_heldout_medians_ticks": [
+    68,
+    66,
+    67,
+    66,
+    66,
+    66,
+    66,
+    67,
+    67,
+    67,
+    67,
+    68
+  ],
+  "heldout_max_ape": 0.015151515151515138
+}

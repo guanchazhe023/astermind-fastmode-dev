@@ -1,0 +1,60 @@
+{
+  "hardware_id": "nvidia_h200",
+  "raw_directory": "profiler_output/kernel_performance/microbench/nvidia_h200/flashmla_indexed_weight_displacement_20261207",
+  "artifact_sha256": {
+    "probe.cu": "2f04aa4e4fd58a3ac18fb4e3ae8bb601be2c9ddeb1f7a371f87719004f88aa68",
+    "probe": "9d047496a8156fe7a14495f8cf3e301dd6e04cce4158b60884f9c4339dff77fe",
+    "probe.sass": "2684c94af7915fd0030df9e967f4ad91942cb6de806a4a96e0097b18af85bb32",
+    "capture.csv.gz": "2f545e7f2d5e458dc7a826ad3fb691664df340d5f272cd8f8c85017403b2c257"
+  },
+  "raw_csv_sha256": "58ec034691ce1566f64ba155a45abbc1f7d741a3a98410218112844a7b9df838",
+  "raw_registration": "registration.json",
+  "measurement": "Each trial first warms a synthetic 64-CTA indexed packed-FP8 payload, then reads the stated number of MiB using default-priority cp.async.cg. All 4096 indices are reloaded from L2 before timing. Times are within-CTA device globaltimer readings. Per trial subtract max matched empty from max indexed, then take the median of twelve trials.",
+  "source": "The frozen probe.cu extends microbench/nvidia_h200/memory/lsu/indexed_fp8_panel_ready.cu. Matched repo PTX and probe SASS issue LDGSTS.E.BYPASS.128 for intervening expert weights. The probe contains no attention math, production operator timings, fitted coefficients, or production input data.",
+  "scope": "H200 single 64-row panel per active CTA, 64 active CTAs, Q extent two, all indices valid. Weight stream uses distinct FP8 expert parameters at default L2 priority. New rows may be warm and a single CTA may benefit, while the latency floor follows the slowest active CTA.",
+  "preparation": {
+    "hot_ns": 1536,
+    "saturated_ns": 2656,
+    "l2_capacity_bytes": 62914560,
+    "saturated_preparation_mib": 128
+  },
+  "cells": [
+    {
+      "intervening_mib": 0,
+      "median_indexed_minus_empty_ns": 1536.0,
+      "min_ns": 1504,
+      "max_ns": 1568
+    },
+    {
+      "intervening_mib": 36,
+      "median_indexed_minus_empty_ns": 2112.0,
+      "min_ns": 2016,
+      "max_ns": 2304
+    },
+    {
+      "intervening_mib": 60,
+      "median_indexed_minus_empty_ns": 2672.0,
+      "min_ns": 2592,
+      "max_ns": 2720
+    },
+    {
+      "intervening_mib": 72,
+      "median_indexed_minus_empty_ns": 2688.0,
+      "min_ns": 2592,
+      "max_ns": 2976
+    },
+    {
+      "intervening_mib": 96,
+      "median_indexed_minus_empty_ns": 2688.0,
+      "min_ns": 2592,
+      "max_ns": 2784
+    },
+    {
+      "intervening_mib": 128,
+      "median_indexed_minus_empty_ns": 2656.0,
+      "min_ns": 2592,
+      "max_ns": 2752
+    }
+  ],
+  "serving_binding": "Qualify stable rank-local EP-off GLM TP decode with post-prompt context and no request replay. Between uses of a layer-specific 656-byte packed history KV operand, every routed FP8 local expert layer streams at least its top-k distinct experts (W13 plus W2). The indexer uses a distinct 132-byte cache. Decode appends one new KV row per request. Below the L2 displacement boundary use only the warm floor; the 36 MiB intermediate is diagnostic-only."
+}

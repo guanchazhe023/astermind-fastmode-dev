@@ -85,10 +85,12 @@ class FastSummary:
                 raise ValueError("Offline trace options require an empty native TickTrace")
         orbital = (getattr(policy, "static_timing", False)
                    and getattr(policy, "request_routes", None) is not None)
-        # Preserve a causal admission gate for transfers between sessions.
+        # The admission fence only knows replay times. It cannot cross
+        # a gateway sampling event or a migration between sessions.
         migration = bool(simulation.config.migrations)
         summary = cls(simulation, compact_network=bool(orbital and not keep_hops),
-                      compact_history=not migration, pair_steps=not migration, overlap_cells=not migration)
+                      compact_history=not migration, pair_steps=not migration,
+                      overlap_cells=not migration and simulation.config.cell_selection != "scored")
         if compress_trace:
             policy.trace = _PackedTickTrace(policy.trace.loop)
         if count_communication_events:
@@ -123,7 +125,8 @@ class FastSummary:
             for store in stores:
                 store.compact_history = True
         fence = None
-        if overlap_cells:
+        # A dependency release cannot be predicted from nominal trace times.
+        if overlap_cells and not any(r.replay for r in simulation.config.requests):
             from .continuation import AdmissionFence
             physical = getattr(simulation.host.net, "physical", None)
             if (not getattr(simulation.host.net.spec, "faults", ())

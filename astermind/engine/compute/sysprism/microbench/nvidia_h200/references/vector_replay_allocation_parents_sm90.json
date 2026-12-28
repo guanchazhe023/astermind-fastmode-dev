@@ -1,0 +1,103 @@
+{
+  "purpose": "Distinguish one versus three cudaMalloc parents for identical disjoint 128-bit read/read/write streams in Nsight Compute replay. Controls for the common H200 traffic evaluation.",
+  "resource_request": {
+    "reservation": "h200-allocation-replay-20261201-05",
+    "gpu": "1 H200 SXM",
+    "estimated_seconds": 240,
+    "max_seconds": 480,
+    "max_gpu_hours": 0.13334,
+    "max_usd": 1,
+    "retry_count": 0,
+    "persistent_storage": false
+  },
+  "source_sha256": {
+    "memory/dram/vector_replay_allocation_parents.cu": "ce2a2563805aa9e32069b0c9e66fd15f049c740f6392e85848af9816a3908e11",
+    "memory/dram/vector_replay_allocation_parents_analysis.py": "0ef829d1cdace9ec0d10822ae55b457177ebaced778224f307bfd9c108486c0c"
+  },
+  "modes": [
+    "kernel",
+    "application"
+  ],
+  "orders": [
+    "forward",
+    "reverse"
+  ],
+  "metric_groups": {
+    "hbm": [
+      "dram__bytes_read.sum",
+      "dram__bytes_write.sum"
+    ],
+    "canonical": [
+      "lts__t_sectors_op_read.sum",
+      "lts__t_sectors_op_write.sum",
+      "dram__bytes_read.sum",
+      "dram__bytes_write.sum",
+      "smsp__warps_eligible.avg.per_cycle_active",
+      "smsp__warps_active.avg.per_cycle_active",
+      "smsp__warp_issue_stalled_long_scoreboard_per_warp_active.pct",
+      "sm__pipe_tensor_cycles_active.avg.pct_of_peak_sustained_active",
+      "sm__cycles_active.avg",
+      "sm__cycles_elapsed.avg"
+    ]
+  },
+  "measurement_pairs": [
+    [
+      "hbm",
+      "kernel"
+    ],
+    [
+      "canonical",
+      "kernel"
+    ],
+    [
+      "canonical",
+      "application"
+    ]
+  ],
+  "geometry": {
+    "parent_allocations": 3,
+    "mib_per_parent": 20,
+    "kib_per_operand": [
+      256,
+      2048
+    ],
+    "left_right_out_offsets_mib": [
+      0,
+      4,
+      8
+    ],
+    "same_parent": [
+      0,
+      0,
+      0
+    ],
+    "separate": [
+      0,
+      1,
+      2
+    ],
+    "cyclic_rotations": [
+      0,
+      1,
+      2
+    ],
+    "block_threads": 128,
+    "vector_bytes_per_lane": 16,
+    "warmups": 5,
+    "measured_targets_per_cell": 1
+  },
+  "order_and_initialization": "Two process orders. Forward enumerates size, layout then rotation. Reverse enumerates those 12 cells backwards and reverses the profiler commands. Initialize all three 20 MiB allocations in identical order before every cell. CPU validates the entire output after the target. There is no explicit eviction sweep. Parent initialization and the previous context can contribute dirty lines. Distinct parent addresses mean physical set/partition layout is not controlled. Rotations balance the set of addresses touched by each role within each layout.",
+  "prerequisites": [
+    "Check ordinary SM90 LDG.E.128 twice and STG.E.128 once in the actual target binary before profiling. Keep source, SASS, compiler output, GPU and tool versions.",
+    "Require exact ordinal, symbol, CTA geometry, address and numerical checks. Preserve failures and raw values. Within-group kernel-replay backup sizes are compared across the parent layouts where emitted. Single-pass and three-pass labels require the reported pass counts."
+  ],
+  "interpretation": [
+    "Report raw DRAM read/write bytes, full LTS read/write sectors times 32 for the standard group, replay pass counts and backed-up bytes where available. Compare same_parent versus separate within size, replay group, rotation and order. A consistent sign across all matched rotations/orders supports a directional effect in that cell. Mixed or zero differences remain unresolved.",
+    "Contrasts between replay groups disclose counter-window sensitivity. This stream reuses fixed addresses and does not execute an ATen framework operator. Even coherent parent effects cannot identify the allocator configuration, live tensor parents, restore order or prior dirty lines of a historical capture. No measured multiplier, threshold, or production byte correction."
+  ],
+  "retention": "profiler_output/kernel_performance/microbench/nvidia_h200/vector_allocation_replay_20261201/attempt_2",
+  "previous_attempt": {
+    "raw_path": "profiler_output/kernel_performance/microbench/nvidia_h200/vector_allocation_replay_20261201/attempt_1",
+    "status": "IndexError before build in flat-mounted module, no samples"
+  }
+}

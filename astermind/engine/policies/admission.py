@@ -26,6 +26,9 @@ def admit_request(self, request):
     if self.state[request.id]["status"] == "failed":
         return
     policy = getattr(self.config, "cell_selection", "least_loaded")
+    if policy == "scored" and request.cell is None and self.gateway_reports.wait_for_first(request):
+        self._record_request("gateway_waiting_for_state", request.id)
+        return
     case_study = case_study_policy(policy)
     per_turn = case_study and policy in PER_TURN_POLICIES
     try:
@@ -56,7 +59,8 @@ def admit_request(self, request):
         {
             "request": request.id,
             "cell": cell_config.id,
-            "time_ns": request.arrival_ns,
+            "time_ns": nanoseconds(self.loop.now_s) if policy == "scored" or request.replay else request.arrival_ns,
+            **(self.state[request.id]["placement"] if policy == "scored" and request.cell is None else {}),
             "policy": policy if case_study else "least_assigned_then_isolated_ingress_then_id",
         }
     )
@@ -104,9 +108,13 @@ def admit_request(self, request):
         session, context_parent = request.session_id, request.parent_context_id
         if getattr(self, "_legacy_cell_local_history", False) and not migrates:
             session, context_parent = legacy_cell_history(cell.history_store, request)
+        # Timing dependencies live in the Engine even without resident KV.
+        if request.replay and not cell_config.prefix_caching and not migrates:
+            session, context_parent = None, None
         cell_request = CellRequest(internal_id, self.loop.now_s, request.input_tokens, request.output_tokens,
             prefix_hit_tokens=0 if per_turn else request.prefix_hit_tokens,
-            session_id=session, context_id=request.context_id, parent_context_id=context_parent)
+            session_id=session, context_id=request.context_id if session else None, parent_context_id=context_parent,
+            history_limit=request.replay.history_limit if request.replay else None)
         try:
             cell.submit_ready_request(cell_request)
             if fence is not None:

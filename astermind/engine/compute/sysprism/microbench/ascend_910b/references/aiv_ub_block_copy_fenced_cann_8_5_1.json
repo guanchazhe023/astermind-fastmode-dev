@@ -1,0 +1,65 @@
+{
+  "service": "aiv_ub_block_copy_fenced",
+  "hardware_id": "ascend_910b",
+  "software": "CANN 8.5.1, Ascend910B2",
+  "request_size_unit": "packed_ub_dma_fields",
+  "service_time_unit": "ns_per_request_per_aiv",
+  "lookup_policy": "exact_only",
+  "service_time_ns_by_request_size": {
+    "65568": 3.75,
+    "65632": 8.020833333333334,
+    "65664": 10.416666666666666,
+    "65696": 12.604166666666668,
+    "65824": 21.666666666666664,
+    "66016": 35.0,
+    "66176": 45.9375,
+    "66336": 57.1875,
+    "66656": 79.375,
+    "4296015876": 10.416666666666666,
+    "4298113028": 28.333333333333332,
+    "4299161604": 37.291666666666664,
+    "4300210180": 46.145833333333336,
+    "4304404484": 81.77083333333333
+  },
+  "production_or_evaluation_duration_consumed": false,
+  "request_encoding": "dstGap<<48 | srcGap<<32 | blockCount<<16 | blockLen, native unsigned 16-bit DataCopyParams fields; lengths and gaps in 32-byte blocks.",
+  "stage_scope": "Single 16x8 INT32 VNCHWCONV request with 16 source/destination lane addresses and explicit repeat block strides, or one directional local DataCopy with the native block/stride fields. The source and destination use the same half-UB spacing as the operator. No tiler, GM dataflow, complete tile program or production operator is timed.",
+  "completion_scope": "Increment over matched empty control with PIPE_V after each isolated local instruction and V_S at the clock boundary. GM transfers, metadata, other instructions and production overlap are outside the measurement.",
+  "method": "Identical empty and instruction windows. A vector pipe barrier after each call, symmetric vector-to-scalar completion at clock boundaries. Positive work-minus-empty increments, 20% relative error across both call windows, heldout rounds, patterns, and grids. Validate each mapped lane, guard and output payload. Failed cells retain their source-domain gap.",
+  "rounds": {
+    "warmup": [
+      0
+    ],
+    "derive": [
+      1,
+      2
+    ],
+    "held_out": [
+      3
+    ]
+  },
+  "calls": [
+    32,
+    128,
+    256
+  ],
+  "clock_ns": 20,
+  "worst_heldout_ape": 0.10000000000000006,
+  "qualified_geometry_count": 14,
+  "capture": "profiler_output/kernel_performance/microbench/ascend_910b/unified_grouped_merge_20261128/transpose_s13_1.tar.gz",
+  "capture_sha256": "45bbd1eae01da97eec687b1502d4ff9c880d94377b09d23a0c08bd7ec200afef",
+  "raw_csv_sha256": "72238e1f33dde59a33af563252d4c823a0cc5884d2e4ec1126a084b794b3af5b",
+  "device_object_sha256": "d03f9df1975a98e64b812e04fc3c407c9b9320f64e5be5df0cb07fe26b31aaef",
+  "source_lock_sha256": "711380b82281b9bdb7d26684f93b3c97bd5d88783e558e0ce45abf69559a8f16",
+  "plan_sha256": "51236f05e32b513d26f398cde9f3dc8af5047b32624a68f515cfa0d36d281fdf",
+  "analysis_script_sha256": "c2370576fc913466ef16e91e6380c888afeb45830f9f94240987418d3f67da77",
+  "kernel_source_sha256": "6ccbad04d3cd64d56c5ad2681a6045ca6559d29b9b356b33a0326cd6f40ed424",
+  "source_archives_sha256": {
+    "profiler_output/source_snapshots/unified_kernel_execution_20261127/legacy_range_transpose_8_5_1.tar.gz": "091f3337647746ca4c148bb553f1f12cfe0375f70b7a769d860e0b6f17d04d47"
+  },
+  "installed_headers_sha256": {
+    "kernel_operator_vec_transpose_intf_impl.h": "071396c7bbbf926be337d275def493848d5e32cc1387ec2cadef190edf41304e",
+    "dav_c220/kernel_operator_vec_transpose_impl.h": "269404ec6ddea8c13e497d5f97f25a2dedf32f2a0d3d27c36cb786d850d13a10"
+  },
+  "host_tiler_sha256": "87bd6bdcff8943f75ccd182209f3f595cf7377598e4713d8ca20bf3404d6c1fe"
+}

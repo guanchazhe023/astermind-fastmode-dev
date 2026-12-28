@@ -209,7 +209,8 @@ class RequestDriver:
         self.counts.update(packet["counts"])
         cell._kv_bytes, cell._blocked = packet["kv"], packet["blocked"]
         updates = packet.get("sessions")
-        if updates or key in getattr(self.sim.config, "cell_power", {}):
+        if (updates or key in getattr(self.sim.config, "cell_power", {})
+                or getattr(self.sim, "gateway_reports", None) is not None):
             publish_energy = self._power_changed(key, packet)
             def publish():
                 cell.active_ticks = packet["active_ticks"]

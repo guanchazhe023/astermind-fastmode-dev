@@ -1,0 +1,98 @@
+{
+  "purpose": "Test initial address state and Nsight Compute replay effects on independent vector byte streams. This probe has no production operator or duration prediction.",
+  "resource_request": {
+    "hardware": "1 NVIDIA H200 SXM (132 SM, 60 MiB L2)",
+    "estimated_seconds": 720,
+    "max_seconds": 1200,
+    "max_gpu_hours": 0.3334,
+    "persistent_storage": false,
+    "retry_count": 0,
+    "includes": "Build, SM90 disassembly, two independent process orders per configuration, all warmups and cleanup. Hard timeout covers the entire allocation."
+  },
+  "execution_state": "prepared_offline_new_run_requires_explicit_authorization",
+  "source_sha256": {
+    "memory/dram/vector_replay_cache_state.cu": "5db6d6191b341f152fb034c872a431afbb2d6b034c1982f9484069ea7d4a83c6",
+    "memory/dram/vector_replay_cache_state_analysis.py": "350707517d7039f9729ba1fa430a378bc2e1b89e7bce098ef0f68b7bc9d05296"
+  },
+  "source_basis": [
+    "memory/l2/l2_residency_knee.cu (128-thread 16B .cg reads, 5 prelaunch warmups)",
+    "memory/dram/l2_directional_replay_modal_runner.py (kernel/application replay comparison and all-source LTS/DRAM counters)",
+    "memory/dram/vec16_two_read_one_write.cu (2R1W independent stream)"
+  ],
+  "per_operand_mib": [
+    2,
+    32
+  ],
+  "layouts": [
+    "same_disjoint",
+    "output_changed",
+    "all_changed",
+    "same_inplace",
+    "all_changed_inplace",
+    "idle_payload"
+  ],
+  "address_contract": "Six fixed 32 MiB data allocations, 120 MiB scratch, and a separate 33,792-byte sweep checksum allocation. Before each cell invalidate checksum words and initialize the six data arrays, then issue .cg vector loads over the scratch and store one 64-bit sum per warp. Five warm launches precede the target. After the measured target and synchronization compare all warp sums with an independent sequential host traversal. The sweep binds a scratch access stream; target-entry line residency remains unmeasured. Fully disjoint footprints are 6 and 96 MiB, in-place footprints are 4 and 64 MiB. idle_payload issues the same grid and zero target loads/stores.",
+  "modes": [
+    "kernel",
+    "application"
+  ],
+  "orders": [
+    "forward",
+    "reverse"
+  ],
+  "metric_groups": {
+    "hbm": [
+      "dram__bytes_read.sum",
+      "dram__bytes_write.sum"
+    ],
+    "canonical": [
+      "lts__t_sectors_op_read.sum",
+      "lts__t_sectors_op_write.sum",
+      "dram__bytes_read.sum",
+      "dram__bytes_write.sum",
+      "smsp__warps_eligible.avg.per_cycle_active",
+      "smsp__warps_active.avg.per_cycle_active",
+      "smsp__warp_issue_stalled_long_scoreboard_per_warp_active.pct",
+      "sm__pipe_tensor_cycles_active.avg.pct_of_peak_sustained_active",
+      "sm__cycles_active.avg",
+      "sm__cycles_elapsed.avg"
+    ],
+    "sources": [
+      "lts__t_sectors_op_read.sum",
+      "lts__t_sectors_op_write.sum",
+      "lts__t_sectors_srcunit_tex_op_read.sum",
+      "lts__t_sectors_srcunit_tex_op_write.sum",
+      "lts__t_sectors_srcunit_ltcfabric_op_read.sum",
+      "lts__t_sectors_srcunit_ltcfabric_op_write.sum"
+    ]
+  },
+  "commands": {
+    "build": "nvcc -std=c++17 -O3 -arch=sm_90 -Xptxas=-v vector_replay_cache_state.cu -o probe -ldl",
+    "sass": "cuobjdump --dump-sass probe > probe.sass",
+    "per_group_mode_order": "ncu --csv --page raw --print-units base --nvtx --nvtx-include vector_replay_target/ --cache-control none --clock-control none --replay-mode MODE --metrics COMMA_JOINED_GROUP_METRICS --export PREFIX.ncu-rep --log-file PREFIX.csv ./probe ORDER > PREFIX.app.txt 2> PREFIX.stderr.txt",
+    "prefix": "GROUP_MODE_ORDER",
+    "analyze": "python microbench/nvidia_h200/memory/dram/vector_replay_cache_state_analysis.py --raw-dir RAW --output NEW_RESULTS.json",
+    "check_sass": "python vector_replay_cache_state_analysis.py --check-sass probe.sass"
+  },
+  "prerequisites": [
+    "Record tool versions, full commands, UUID, clock, source, binary SHA256 and SASS. Use Nsight Compute 2025.2.1 and CUDA 12.9 for canonical comparability. Retain identity mismatch as scope limitation. Check target global loads/stores, no spills, 1056x128 launch, unique export files. Never run the target binary on local GPUs for this paid plan.",
+    "Before launching any NCU process the runner must pass check_sass on the actual cuobjdump output. Verify a 16-byte .cg load within the bounded sweep loop, warp reduction/64-bit store, and the expected target vector opcodes. Collect SWEEP_CHECK for each target and each replay frame."
+  ],
+  "ordering": "12 profiler commands. Run the three metric groups for both replay modes, then reverse mode/group order for the second independent process order. Each command profiles all 12 cell launches. No retries. Stop when the total budget expires and retain every incomplete or failed cell.",
+  "joins": "NVTX admits only the target symbol. Join exact launch ordinals to the deterministic per-process CELL output. Check six pointers and zero CHECK errors for every layout and size. Application replay may repeat the full application; validate each emitted frame. Numerical mismatch, missing match, duplicate or missing launch leaves the affected comparison unavailable. No imputation. Each v2 cell requires 7,864,320 16-byte vectors and 4,224 verified warp sums with zero mismatches.",
+  "counter_units": "Report HBM read and write directly in bytes. Multiply LTS total, TEX and LTC-fabric sector counts by 32 separately per direction. Keep total minus TEX minus LTC-fabric, including negative residuals, for same-invocation consistency. Report profiler__replayer_passes and backed-up bytes. A nominal HBM-only set qualifies as single-pass only when the profiler reports one pass.",
+  "predeclared_interpretation": [
+    "Report same vs changed address contrasts at each size, lineage, direction and replay mode. Retain per-process byte values and full min/max ranges. Label higher/lower only when the two replicate ranges do not overlap; otherwise report identical or unresolved. An always-equal or reversed contrast is a negative result for the expected warm-state reduction.",
+    "Report kernel vs application replay independently at each source layout, size and group. Compare observed one-pass HBM to the full canonical metric group separately. If a group requires multiple passes, do not use it as a single-pass control. A single probe showing replay sensitivity identifies a limitation, not which canonical production pass collected a direction.",
+    "Compare the zero-payload grid with nonzero streams in every group. Positive count with zero issued payload demonstrates background or non-operand requests but does not identify a universal byte floor. Keep this control unmodified; do not subtract it from production.",
+    "No production MAPE, latency, or traffic is used to derive a multiplier. A profile-manifest addition requires independently reproduced direction, footprint, replay semantics and a matching source stream; mixed, overlapping and failed results remain in the report."
+  ],
+  "budget_stop": "On compile, profile or numerical failure, preserve stderr, command and successful outputs. An incomplete matrix remains diagnostic. No change to a counter, source grid, scope or paid allocation is authorized by this plan.",
+  "conditioning_revision": "per_warp_uint64_checksum_v2",
+  "previous_capture": {
+    "git_commit": "e18c14cea",
+    "raw_attempt": "profiler_output/kernel_performance/microbench/nvidia_h200/vector_replay_cache_state_20261201/attempt_1",
+    "conditioning_evidence": "Returned SM90 sweep contained no global load. Counter and pointer results remain available; attempted conditioning did not execute."
+  },
+  "new_raw_attempt": "profiler_output/kernel_performance/microbench/nvidia_h200/vector_replay_cache_state_20261201/attempt_2_verified_sweep"
+}

@@ -34,8 +34,13 @@ _SOURCE_INPUTS = "embedding_token_ids" in _STEP_PARAMETERS
 _HAS_PLAN_BUILDER = hasattr(ServingExecutionContext, "prepare_step")
 
 
-def prepare_scheduled_step(execution, step, source_prompt_lengths, *, table_source=False):
+def prepare_scheduled_step(execution, step, source_prompt_lengths, *, table_source=False, owners=None):
     """Adapt the Scheduler batch to the dev plan builder."""
+    detail = getattr(execution, "sysprism_detail", None)
+    if detail is not None and owners is not None and not table_source:
+        timed = detail.predict(execution, step, source_prompt_lengths, owners)
+        if timed is not None:
+            return timed
     templates = getattr(execution, "kernelplan_templates", None)
     if templates is None:
         return _prepare_native_step(execution, step, source_prompt_lengths, table_source=table_source)
@@ -147,6 +152,7 @@ class MidlayerCellConfig:
     graph_prompt_hints: tuple[int, ...] = ()
     isolated_isl_table_file: str | None = None
     isolated_isl_contract: str | None = None
+    sysprism_detail: bool = False
 
 
 def _runtime_inputs(config, model, *, portable_fp8=False, fast_mode=False):
@@ -385,11 +391,12 @@ def create_midlayer_runtime(config: MidlayerCellConfig, *, with_scheduler: bool 
     pipeline_p2p = tuple(PipelineP2PConfig(stage, stage + 1, "send_recv", local_link,
                                          "point_to_point", "main-pipeline-fabric", "analytical_roofline_v1")
                          for stage in range(config.pipeline_parallel_size - 1))
-    deployment = build_plan(
-        DeploymentConfig(config.deployment, tuple(WorkerPoolConfig(pool, role, config.hardware_id, parallel,
+    deployment_config = DeploymentConfig(config.deployment, tuple(WorkerPoolConfig(pool, role, config.hardware_id, parallel,
             ranks=tuple(range(index * parallel.worker_count, (index + 1) * parallel.worker_count)),
             collectives=collectives, pipeline_p2p=pipeline_p2p)
-            for index, (pool, role) in enumerate(zip(pools, roles, strict=True))), routes=routes),
+            for index, (pool, role) in enumerate(zip(pools, roles, strict=True))), routes=routes)
+    deployment = build_plan(
+        deployment_config,
         num_layers=model.num_hidden_layers, num_experts=model.num_experts, **plan_options,
     )
     host_profiles = None
@@ -432,6 +439,10 @@ def create_midlayer_runtime(config: MidlayerCellConfig, *, with_scheduler: bool 
         validate_workload_emission_parallelism(deployment, model, allow_single_pool_tp2=True,
             allow_single_pool_ep2=True, allow_single_pool_tp1_pp=True, allow_single_pool_tp2_pp2=True,
             runtime_inputs=execution.runtime_inputs)
+    if (config.sysprism_detail and not fast_mode and not config.kernelplan_templates
+            and not config.kernel_lut and not config.kernel_table_file):
+        from .detail_bridge import DetailBridge
+        execution.sysprism_detail = DetailBridge(config, deployment_config, plan_options)
     if not with_scheduler:
         return {}, execution, storage_enabled
 

@@ -1,0 +1,67 @@
+# NVIDIA GB200 NVL4. Per GPU, decimal bytes and FLOP/s.
+# User-supplied rated scenario, 2026-12-21. No native launch or sustained-rate claim.
+# NVIDIA Blackwell datasheet, pp. 4, 8, GB200 NVL4 column, individual GPU:
+# https://dam-cdn.nvd.orangelogic.com/AssetLink/y441155802qub41q118b2852i557jem5.pdf
+# FP32: 80 TFLOP/s. Footnote 2 halves sparse Tensor rates for dense
+# FP16/BF16 (2500 TFLOP/s), FP8 (5000 TFLOP/s), INT8 (5000 TOP/s).
+# Keep the user scenario's 192 GB per GPU. The datasheet lists 186 GB.
+# Platform reference: https://www.nvidia.com/en-us/data-center/nvlink/
+# Tabulated FP4: 10000 TFLOP/s. Weight precision alone does not select FP4 arithmetic.
+hardware_id: nvidia_gb200_nvl4
+clock_domains: {}
+components:
+  - name: tensor_bf16
+    count: 1
+    type: compute
+    role: compute_tensor
+    scope: shared
+    capacity_per_second: 2500000000000000
+  - name: tensor_fp16
+    count: 1
+    type: compute
+    role: compute_tensor_fp16
+    scope: shared
+    capacity_per_second: 2500000000000000
+  - name: tensor_fp8
+    count: 1
+    type: compute
+    role: compute_tensor_fp8
+    scope: shared
+    capacity_per_second: 5000000000000000
+  - name: tensor_int8
+    count: 1
+    type: compute
+    role: compute_tensor_int8
+    scope: shared
+    capacity_per_second: 5000000000000000
+  - name: vector_fp32
+    count: 1
+    type: compute
+    role: compute_fma
+    scope: shared
+    capacity_per_second: 80000000000000
+  - name: dram
+    count: 1
+    type: memory
+    role: dram
+    scope: shared
+    capacity_per_second: 8000000000000
+    size_bytes: 192000000000
+resource_groups: []
+memory_subsystem:
+  l2_partition_count: 1
+scheduling: {}
+# One endpoint shared by all peers. 1800 GB/s bidirectional / 2.
+# Two Grace CPUs use NVLink-C2C. The generic PCIe figure does not
+# specify the host path or port sharing, nor a link between NVL4 domains.
+interconnect:
+  scale_up_link: nvlink5
+  scale_up_domain_kind: fixed_system
+  scale_up_max_devices: 4
+  scale_up_unidir_bw_GB_s: 900
+  parameter_source: user_supplied_2026_12_21_nvidia_gb200_nvl4_nvlink5_bidirectional
+features:
+  kernel_memory_model: roofline
+  kernel_dtype: bf16
+  async_output_release: self
+  parameter_source: user_supplied_2026_12_21_nvidia_gb200_nvl4_per_gpu_and_blackwell_datasheet_p8_fp32_int8

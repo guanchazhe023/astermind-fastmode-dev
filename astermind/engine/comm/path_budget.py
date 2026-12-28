@@ -88,6 +88,20 @@ def isolated_path_ns(routes, route, size, policy, *, capacities=None):
     return ceil(budget['startup'] + size / min(limits) + budget['tail'])
 
 
+def hop_processing_ns(policy, ground, attrs):
+    """Per-hop processing, shared by data flows and delay-only reports."""
+    processing = policy.ground_processing_ns if ground else 0.
+    if not ground and policy.runtime_protocol == 'inter_reference':
+        settings = policy.inter_parameters
+        processing = (settings.hop_processing_us + settings.routing_processing_us) * 1000
+        if settings.fec.enabled:
+            processing += settings.fec.encode_ns + settings.fec.decode_ns
+    processing = attrs.get('processing_ns', processing)
+    if not isfinite(processing) or processing < 0:
+        raise ValueError('invalid processing_ns')
+    return processing
+
+
 def path_budget(routes,route,size,policy):
     edges=routes.route_resources(route);settings=policy.inter_parameters
     frame=mean_frame_budget(size,settings)
@@ -99,7 +113,7 @@ def path_budget(routes,route,size,policy):
         if same:
             continue
         tail+=edge['latency_ns']
-        cost=1.;processing=policy.ground_processing_ns if ground else 0.
+        cost=1.
         basis, applied = _capacity_contract(attrs, policy.runtime_capacity_basis)
         applied = set(applied)
         if not ground:
@@ -108,10 +122,7 @@ def path_budget(routes,route,size,policy):
                 if 'framing' not in applied:cost*=frame.ethernet_time_bytes/size
                 if 'mapping' not in applied:cost/=settings.mapping_efficiency
                 if settings.fec.enabled and 'fec' not in applied:cost*=settings.fec.n/settings.fec.k
-                processing=(settings.hop_processing_us+settings.routing_processing_us)*1000
-                if settings.fec.enabled:processing+=settings.fec.encode_ns+settings.fec.decode_ns
-        processing=attrs.get('processing_ns',processing)
-        if not isfinite(processing) or processing<0:raise ValueError('invalid processing_ns')
+        processing=hop_processing_ns(policy, ground, attrs)
         tail+=processing;key=edge['resource_key']
         if key in demand:raise ValueError('route repeats a capacity resource')
         demand[key]=cost
