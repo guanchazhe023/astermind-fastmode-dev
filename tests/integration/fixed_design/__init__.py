@@ -1,1 +1,0 @@
-"""Fixed-design integration tests."""

@@ -1,1 +1,0 @@
-"""Workload contract tests."""
