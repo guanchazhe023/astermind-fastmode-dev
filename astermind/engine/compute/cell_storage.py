@@ -9,12 +9,16 @@ from src.serving.parallelism.parallel_config import ParallelConfig
 
 class SessionHistoryStore:
     """Immutable, declared linear histories shared by independently resident Cells."""
+    shared_sessions = frozenset()
+
     def __init__(self):
         self.contexts = {}
         self.tips = {}
         self.pending = {}
 
     def prepare(self, request):
+        if request.session_id in self.shared_sessions:
+            return self.shared.prepare(request)
         if request.session_id is None:
             if request.prefix_hit_tokens:
                 raise ValueError("prefix reuse requires a declared session history")
@@ -41,6 +45,8 @@ class SessionHistoryStore:
                 "declared_prefix_hit_tokens": request.prefix_hit_tokens}
 
     def complete(self, request, generated):
+        if request.session_id in self.shared_sessions:
+            return self.shared.complete(request, generated)
         if request.session_id is None:
             return
         key = (request.session_id, request.context_id or request.request_id)
@@ -52,9 +58,13 @@ class SessionHistoryStore:
         self.tips[key[0]] = key[1]
 
     def abort(self, request):
+        if request.session_id in self.shared_sessions:
+            return self.shared.abort(request)
         self.pending.pop((request.session_id, request.context_id or request.request_id), None)
 
     def history(self, session_id, context_id):
+        if session_id in self.shared_sessions:
+            return self.shared.history(session_id, context_id)
         return {"session_id": session_id, "context_id": context_id,
                 "token_keys": self.contexts[(session_id, context_id)]}
 

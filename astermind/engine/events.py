@@ -4,6 +4,7 @@ Communication progress, retry and completion belong solely to Comm.
 """
 import heapq
 from astermind.engine.clock import Time, ClockLog
+from astermind.engine.record_store import ClockRecords
 
 
 class _EventEngine:
@@ -30,7 +31,8 @@ class _EventEngine:
 
     def push(self, time, priority, kind, request_id=None, payload=None):
         time = time if isinstance(time, Time) else Time(time)
-        if time < self.now:
+        now = self.now
+        if (time.ticks < now.ticks if type(time) is type(now) is Time else time < now):
             raise RuntimeError("event scheduled in the past")
         self.sequence += 1
         heapq.heappush(self.heap, (time.ticks if self._integer_keys else time, priority, self.sequence, kind, request_id, payload))
@@ -66,7 +68,10 @@ class _EventEngine:
             self.now = time
             if kind in {'link_state', 'network_update'} and (payload or {}).get('revision', 0) != self.net.revision:
                 continue
-            self.log.append(dict(time_s=time, kind=kind, request_id=request_id))
+            if type(self.log) is ClockRecords and kind == "external_callback" and request_id is None:
+                self.log.callback(time)
+            else:
+                self.log.append(dict(time_s=time, kind=kind, request_id=request_id))
             if kind in {'link_state', 'topology_sample', 'network_update'}:
                 policy = getattr(self, 'communication_policy', None)
                 if policy is not None:

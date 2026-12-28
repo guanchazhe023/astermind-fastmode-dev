@@ -7,6 +7,7 @@ from src.kernel.kernel_spec import KernelKind
 from src.kernel.memory_access_builder import (
     ElementwiseBindings, MemoryBindings, bound_prediction_memory_program,
     prediction_memory_numeric_projection, prediction_memory_program_reuse,
+    routed_moe_projection_scope,
 )
 from src.serving.execution import _metadata_collection_scope
 from src.serving.kernel_lowering import execution_timeline as graph
@@ -155,6 +156,7 @@ class FastPlans:
         return calls, layout
 
     @kernel.memory_prediction_source_scope()
+    @routed_moe_projection_scope()
     def price(self, execution, calls, layout, plan, external, *, sample=False):
         """Use the original source-aware predictors, including FA3 validation."""
         started = perf_counter()

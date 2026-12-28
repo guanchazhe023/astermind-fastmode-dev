@@ -9,8 +9,7 @@ class SessionDataParallel(_DataParallelControlPlane):
     def __init__(self, replicas, *, pool_name, source_scheduler_config):
         super().__init__(replicas, pool_name=pool_name, source_scheduler_config=source_scheduler_config)
         self._session_owners = {}
-        # Each replica owns a real independent worker. Keep DP coordination
-        # and membership unchanged; only accelerate local 0.30 RPCs.
+        # Each replica has an independent scheduler and a private KV arena.
         from src.serving.backend.vllm_scheduler_process import VLLM030SchedulerProcess
         for replica in replicas:
             worker = replica._control_plane
@@ -51,18 +50,10 @@ class SessionDataParallel(_DataParallelControlPlane):
             raise ValueError("DP continuation requires the current group step")
         return tuple((self.replicas[i]._control_plane, row) for i, row in self._pending[1])
 
-    def submit_fenced_resume(self, step, end):
-        for worker, row in self._active_workers(step):
-            worker.submit_fenced_resume(row, end)
-
     def complete_for_resume(self, step, now):
         # Inactive replicas have no pending local step. Their ordinary
         # plan_step still runs in the coordinator before the next batch.
-        active = self._active_workers(step)
-        for worker, row in active:
-            if getattr(worker, "_fenced_command", None) is None:
-                worker.submit_fenced_resume(row, now)
-        for worker, row in active:
+        for worker, row in self._active_workers(step):
             worker.complete_for_resume(row, now)
         self._pending = None
 
@@ -100,6 +91,7 @@ class SessionDataParallel(_DataParallelControlPlane):
         if name == "storage_snapshot":
             replicas = [replica._control_plane.rpc(name, *args) for replica in self.replicas]
             state = {
+                "session_deltas": [row for rep in replicas for row in rep.get("session_deltas", ())],
                 "referenced_bytes": sum(replica["referenced_bytes"] for replica in replicas),
                 "free_or_reclaimable_blocks": sum(replica["free_or_reclaimable_blocks"] for replica in replicas),
                 "waiting_request_ids": [rid for replica in replicas for rid in replica["waiting_request_ids"]],

@@ -1040,7 +1040,11 @@ def _bind_communication(call, source):
 
 def bind_trace_memory(plan, context):
     from .kernel_plan import KernelPlan
+    from .plan_templates import active_slot
     if type(context) is not TraceMemoryContext:
         raise TypeError("source memory binding requires a current trace receipt")
+    slot = active_slot.get()
+    if slot is not None and hasattr(plan, "_template_order") and not plan.block_repeats:
+        return slot.bind_memory(plan, context)
     return KernelPlan(tuple(context.bind_call(call) for call in plan.calls),
         plan.block_repeats, memory_context=context)

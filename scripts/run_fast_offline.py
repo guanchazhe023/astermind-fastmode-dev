@@ -35,6 +35,10 @@ def write_rows(folder, name, rows):
 
 def describe_run(cfg):
     """Report parsed defaults without serializing the workload or topology."""
+    tables = {cell.id: cell.kernel_table_policy for cell in cfg.cells if cell.kernel_table_file}
+    pricing = "midlayer_calibrated_operator_graph"
+    if tables:
+        pricing = "offline_kernel_table" if len(tables) == len(cfg.cells) else "mixed"
     effective = cfg.routing.policy
     legacy = cfg.communication.routing_policy
     declared = "routing_policy" in cfg.communication.model_fields_set
@@ -50,6 +54,8 @@ def describe_run(cfg):
         notices.append(f"Device routing uses routing.policy={effective}. "
                        f"communication.routing_policy={legacy} does not override it.")
     return dict(
+        fast_operator_model=pricing,
+        kernel_table_policies=tables,
         routing_policy=effective,
         routing_source="routing.policy" if "policy" in cfg.routing.model_fields_set else "default",
         communication_routing_policy=legacy if declared else None,
@@ -85,12 +91,6 @@ def main():
     trace.add_argument("--compress-trace", action="store_true", help="Store the communication log losslessly in compressed chunks")
     trace.add_argument("--count-communication-events", action="store_true",
                        help="Count communication events in simulation.omitted_rows without storing per-flow rows")
-    startup = parser.add_mutually_exclusive_group()
-    startup.add_argument("--share-cpu-imports", action="store_true", default=None,
-                         help="Require case-local CPU sharing (automatic on eligible multi-Cell Linux runs)")
-    startup.add_argument("--no-share-cpu-imports", action="store_false", dest="share_cpu_imports",
-                         help="Start separate native worker interpreters")
-    startup.add_argument("--no-preinspect", action="store_true", help="Inspect the model independently in each worker")
     args = parser.parse_args()
     if args.output.exists():
         parser.error("Choose a new output directory")
@@ -106,6 +106,7 @@ def main():
             or any(cell.deployment != "colocated" for cell in cfg.cells)):
         parser.error("This summary requires Fast Mode and colocated Cells")
     settings = describe_run(cfg)
+    settings["cell_execution"] = cfg.cell_execution
     window_ns = None
     if args.arrival_window_s is not None:
         window_ns = args.arrival_window_s * 10**9
@@ -115,17 +116,14 @@ def main():
             parser.error("extend horizon_ns and network coverage beyond the arrival window for draining")
         settings.update(arrival_window_ns=window_ns, horizon_ns=cfg.horizon_ns)
     settings.update(requested_compute_mode=cfg.compute_mode, compute_mode=cfg.compute_mode,
-                    detail_prediction_method="midlayer",
-                    fast_operator_model="midlayer_calibrated_operator_graph")
-    print("Fast uses native Midlayer pricing and compatible graph templates.",
-          file=sys.stderr)
-    settings.update(preinspect_model=not args.no_preinspect, share_cpu_imports=args.share_cpu_imports,
-                    compress_trace=args.compress_trace, count_communication_events=args.count_communication_events)
+                    detail_prediction_method="midlayer")
+    print(f"Fast Mode uses offline Kernel tables in {len(settings['kernel_table_policies'])}"
+          f"/{len(cfg.cells)} Cells.", file=sys.stderr)
+    settings.update(compress_trace=args.compress_trace, count_communication_events=args.count_communication_events)
     for message in settings["warnings"]:
         print("Warning. " + message, file=sys.stderr)
     args.output.mkdir(parents=True, exist_ok=False)
-    with Simulation(cfg, preinspect_model=not args.no_preinspect, share_cpu_imports=args.share_cpu_imports) as sim:
-        settings["share_cpu_imports"] = sim.share_cpu_imports
+    with Simulation(cfg) as sim:
         settings["routing_policy"] = sim.host.spec.routing_policy
         summary = FastSummary.for_offline(sim, keep_hops=args.keep_hops,
                                           compress_trace=args.compress_trace,

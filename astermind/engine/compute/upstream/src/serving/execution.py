@@ -731,7 +731,9 @@ class ServingExecutionContext:
 
     def _predict_plan(self, kernel_plan: KernelPlan, *, communication=None, external_ids=None):
         started = time.perf_counter()
-        predictions = predict_kernel_plan(
+        table = getattr(self, "kernel_lut", None)
+        price = predict_kernel_plan if table is None else table.predict
+        predictions = price(
             kernel_plan, self.hardware_by_id, self.prediction_method, self._prediction_memo,
             communication=communication, external_ids=external_ids,
         )
@@ -1533,6 +1535,8 @@ class ServingExecutionContext:
                 name: 0.0 for name in self._phase_wall_time_s
             },
         }
+        if getattr(self, "kernelplan_templates", None) is not None:
+            result["kernelplan"] = dict(self.kernelplan_templates.stats)
         if self._traced_device_source:
             result["resource_ordering_wall_time_s"] = self._resource_order_wall_time_s
             if self._lowering_memo is not None:

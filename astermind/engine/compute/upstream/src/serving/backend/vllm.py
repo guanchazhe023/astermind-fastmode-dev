@@ -193,12 +193,18 @@ def _scheduled_ordinary_token_ids(
     token_ids: Sequence[int], *, computed_tokens: int, rows: int,
     num_tokens: int, pending_outputs: int, allow_pending_outputs: bool,
     declared_token_ids: tuple[int, ...] | None = None,
+    table_checks: bool = False,
 ) -> tuple[int, ...] | None:
     """Keep native async output placeholders unknown, never replace IDs."""
     if len(token_ids) != num_tokens:
         raise RuntimeError("native token prefix length disagrees with num_tokens")
-    ordinary = tuple(_vllm_integer(token_id, "scheduled length-only input token ID")
-        for token_id in token_ids[computed_tokens:computed_tokens + rows])
+    selected = token_ids[computed_tokens:computed_tokens + rows]
+    if (table_checks and type(selected) in (list, tuple)
+            and len(selected) > 1 and not set(map(type, selected)) - {int}):
+        ordinary = tuple(selected)
+    else:
+        ordinary = tuple(_vllm_integer(token_id, "scheduled length-only input token ID")
+                         for token_id in selected)
     if len(ordinary) == rows:
         return ordinary
     # vLLM0.11/0.30 AsyncScheduler schedules num_tokens + output placeholders,
@@ -1108,13 +1114,16 @@ class VLLMBackend:
             _verify_no_accelerator_access,
             _verify_pinned_vllm_source,
         )
+        from src.serving.backend.vllm_scheduler_process import inline_runtime
+        runtime = inline_runtime.get()
         _, version, package_manifest = _verify_pinned_vllm_source()
-        os.environ["HF_HUB_OFFLINE"] = "1"
-        os.environ["TRANSFORMERS_OFFLINE"] = "1"
-        os.environ["VLLM_NO_USAGE_STATS"] = "1"
-        os.environ["VLLM_USE_V1"] = "1"
-        os.environ["VLLM_CPU_KVCACHE_SPACE"] = "1"
-        os.environ[_WORKER_ENVIRONMENT_FLAG] = "1"
+        values = dict(HF_HUB_OFFLINE="1", TRANSFORMERS_OFFLINE="1", VLLM_NO_USAGE_STATS="1",
+                      VLLM_USE_V1="1", VLLM_CPU_KVCACHE_SPACE="1")
+        values[_WORKER_ENVIRONMENT_FLAG] = "1"
+        if runtime is not None:
+            runtime.environment(**values)
+        else:
+            os.environ.update(values)
         import tempfile
         configured_path = Path(scheduler_config.model).resolve()
         temporary_model_directory = None
@@ -1131,7 +1140,7 @@ class VLLMBackend:
             raise ValueError("vLLM scheduler model must be a JSON config file or local config directory")
         scheduler_config = replace(scheduler_config, model=str(model_path))
         try:
-            baseline_libraries = _install_cpu_device_guard()
+            baseline_libraries = runtime.guard("0.11") if runtime is not None else _install_cpu_device_guard()
             control_plane = _NativeVLLMControlPlane(config, scheduler_config)
             _verify_no_accelerator_access(baseline_libraries)
             control_plane.runtime_info = _runtime_info(
@@ -2967,6 +2976,13 @@ class _NativeVLLMControlPlane:
         if not self.has_work():
             return None
 
+        rows = getattr(self, "_decode_rows", None)
+        if rows is not None:
+            projected = rows.plan()
+            if projected is not NotImplemented:
+                return projected
+            rows.seed = rows.pages = None
+
         decision_scope = tuple(self.scheduler.running) + tuple(islice(
             self.scheduler.waiting,
             self.config.max_requests,
@@ -3087,6 +3103,14 @@ class _NativeVLLMControlPlane:
             if "schedule_start_ns" in self._service_measurement_samples:
                 self._service_measurement_samples["schedule_start_ns"].append(plan_started_ns)
                 self._service_measurement_samples["schedule_end_ns"].append(plan_finished_ns)
+        return self._normalize_decision(
+            native_output, decision_scope_ids, status_before_native, computed_before_native,
+            blocks_before_native, draft_tokens_before_native, output_placeholders_before_native,
+            load_events, store_events)
+
+    def _normalize_decision(self, native_output, decision_scope_ids, status_before_native,
+                            computed_before_native, blocks_before_native, draft_tokens_before_native,
+                            output_placeholders_before_native, load_events, store_events):
         status_after_native = {}
         computed_after_native = {}
         blocks_after_native = {}
@@ -3414,27 +3438,31 @@ class _NativeVLLMControlPlane:
 
             before_blocks = blocks_before_native[request_id]
             after_blocks = blocks_after_native[request_id]
-            for group_index, (before_group, after_group) in enumerate(
-                    zip(before_blocks, after_blocks, strict=True)):
-                if self._sliding_cache_groups[group_index]:
-                    # Windowed caches legitimately free blocks as the window
-                    # slides (SlidingWindowManager.remove_skipped_blocks);
-                    # that is the review-06 R1 lifecycle, not preemption.
-                    continue
-                if after_group[:len(before_group)] != before_group:
-                    raise RuntimeError(
-                        "vLLM replaced retained KV blocks without preemption "
-                        f"for {request_id!r}: before={before_blocks}, "
-                        f"after={after_blocks}")
-            if self._prepared_v4:
+            # Both snapshots have already been normalized and checked. An
+            # unchanged page map cannot allocate, release or replace a page.
+            # Cache hit/miss accounting below still runs on every step.
+            if not getattr(self, "_table_block_checks", False) or before_blocks != after_blocks:
+                for group_index, (before_group, after_group) in enumerate(
+                        zip(before_blocks, after_blocks, strict=True)):
+                    if self._sliding_cache_groups[group_index]:
+                        # Windowed caches legitimately free blocks as the window
+                        # slides (SlidingWindowManager.remove_skipped_blocks);
+                        # that is the review-06 R1 lifecycle, not preemption.
+                        continue
+                    if after_group[:len(before_group)] != before_group:
+                        raise RuntimeError(
+                            "vLLM replaced retained KV blocks without preemption "
+                            f"for {request_id!r}: before={before_blocks}, "
+                            f"after={after_blocks}")
+                if self._prepared_v4:
+                    cache_events.extend(self._capacity_events(
+                        request_id, KVCacheAction.RELEASE, before_blocks, after_blocks))
                 cache_events.extend(self._capacity_events(
-                    request_id, KVCacheAction.RELEASE, before_blocks, after_blocks))
-            cache_events.extend(self._capacity_events(
-                request_id,
-                KVCacheAction.ALLOCATE,
-                before_blocks,
-                after_blocks,
-            ))
+                    request_id,
+                    KVCacheAction.ALLOCATE,
+                    before_blocks,
+                    after_blocks,
+                ))
 
             if first_schedule:
                 self._first_schedule.add(request_id)
@@ -3735,6 +3763,7 @@ class _NativeVLLMControlPlane:
                 native_request = self.scheduler.requests[request.request_id]
                 ordinary = _scheduled_ordinary_token_ids(
                     native_request.all_token_ids,
+                    table_checks=getattr(self, "_table_block_checks", False),
                     computed_tokens=request.computed_tokens, rows=ordinary_rows,
                     num_tokens=_vllm_integer(native_request.num_tokens, "native token count"),
                     pending_outputs=output_placeholders_before_native[request.request_id],
@@ -4265,6 +4294,22 @@ class _NativeVLLMControlPlane:
                 raise AssertionError(
                     "request-scoped MTP policy is not fixed-count")
 
+    def _bind_table_charges(self, compile_charge):
+        """Use the same component stream as the source cache event."""
+        model = getattr(self, "_dsv4_model", None)
+        if model is None:
+            return  # Plain token rates already cost one multiplication.
+        from src.serving.workload.model_config import ModelConfig
+        if type(model) is ModelConfig:
+            try:
+                self._table_charge = compile_charge(
+                    (rate, window)
+                    for layer in range(model.num_hidden_layers)
+                    for _, rate, window in model.dsv4_layer_cache_components(layer))
+            except NotImplementedError:
+                # A different source contract retains the original accounting.
+                self._table_charge = None
+
     def _cache_event(
         self,
         request_id: str,
@@ -4272,7 +4317,10 @@ class _NativeVLLMControlPlane:
         start: int,
         end: int,
     ) -> KVCacheEvent:
-        if self._dsv4_model is not None:
+        charge = getattr(self, "_table_charge", None)
+        if charge is not None and type(start) is int and type(end) is int and 0 <= start <= end:
+            event_bytes = charge(start, end)
+        elif self._dsv4_model is not None:
             # Lifecycle-exact reporting charge: streams across the whole
             # range, windowed caches only their in-window intersection
             # (review-06 R1).
@@ -4324,16 +4372,22 @@ class _NativeVLLMControlPlane:
         if self._prepared_v4:
             null_id = self.scheduler.kv_cache_manager.block_pool.null_block.block_id
             for group_index, (before, after) in enumerate(zip(before_blocks, after_blocks, strict=True)):
+                if before == after and getattr(self, "_table_block_checks", False):
+                    continue
                 target, other = (after, before) if action is KVCacheAction.ALLOCATE else (before, after)
-                retained = set(other)
-                changed = [index for index, block_id in enumerate(target) if block_id != null_id and block_id not in retained]
+                project = getattr(self, "_table_changed_runs", None)
+                if project is not None:
+                    runs = project(target, other, null_id)
+                else:
+                    retained = set(other)
+                    changed = [index for index, block_id in enumerate(target) if block_id != null_id and block_id not in retained]
+                    runs = []
+                    for index in changed:
+                        if runs and runs[-1][1] == index:
+                            runs[-1][1] = index + 1
+                        else:
+                            runs.append([index, index + 1])
                 block_tokens, pool_row_bytes = self._kv_group_geometry[group_index]
-                runs = []
-                for index in changed:
-                    if runs and runs[-1][1] == index:
-                        runs[-1][1] = index + 1
-                    else:
-                        runs.append([index, index + 1])
                 for start, end in runs:
                     events.append(KVCacheEvent(request_id=request_id, action=action, tier="hbm",
                         token_start=start * block_tokens, token_end=end * block_tokens,
@@ -4403,6 +4457,21 @@ class _NativeVLLMControlPlane:
             raise RuntimeError(
                 "vLLM KV cache group count changed after construction: "
                 f"{len(block_groups)} vs {len(self._kv_group_geometry)}")
+        if getattr(self, "_table_block_checks", False):
+            # The AsterMind adapter takes a fresh snapshot on both sides of
+            # every schedule() call. Validate all native groups, including
+            # windowed groups where the same null page may appear repeatedly.
+            groups = tuple(map(tuple, block_groups))
+            null_id = self.scheduler.kv_cache_manager.block_pool.null_block.block_id
+            if type(null_id) is int and all(
+                    not set(map(type, group)) - {int}
+                    and ((duplicates := len(group) - len(set(group))) == 0
+                         or duplicates == group.count(null_id) - 1)
+                    for group in groups):
+                return groups
+            # Preserve the original validation and diagnostics for subclasses,
+            # booleans, a duplicate live page or a non-integer placeholder.
+            block_groups = groups
         # For plain integers use the original IDs directly. Keep the
         # general validation for subclasses, booleans and invalid values.
         if (getattr(self, "_fast_steps_enabled", False) and len(block_groups) == 1

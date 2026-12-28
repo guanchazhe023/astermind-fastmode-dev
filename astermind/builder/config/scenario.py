@@ -35,6 +35,12 @@ class CellPriority(Contract):
         return self
 
 
+class CellPower(Contract):
+    """Optional aggregate Cell power in watts during a batch and between batches."""
+    active_w: float = Field(ge=0, allow_inf_nan=False)
+    idle_w: float = Field(ge=0, allow_inf_nan=False)
+
+
 class SimulationConfig(ComputeModeConfig):
     schema_version: Literal[1, "orbitserve.native_cells.v1"] = 1
     # Ground resources are explicit in the outer model. The current network
@@ -45,6 +51,7 @@ class SimulationConfig(ComputeModeConfig):
         Field(default_factory=dict)
     )
     cells: tuple[ServingCell, ...]
+    cell_power: dict[Identifier, CellPower] = Field(default_factory=dict)
     requests: tuple[Request, ...]
     migrations: tuple[Migration, ...] = ()
     communication: CommPolicy = Field(default_factory=CommPolicy)
@@ -54,12 +61,31 @@ class SimulationConfig(ComputeModeConfig):
     # Explicit trace replay semantics. A declared parent is a candidate for
     # a local prefix, not a hard dependency on another turn's completion.
     fast_cell_local_history: bool = False
+    # Permit private Fast workers to overlap safe local work with other Cells.
+    fast_cell_lookahead: bool = True
+    # Opt in to projecting slot-resident synchronous table steps. Every
+    # output is still applied by vLLM. Unsupported steps schedule normally.
+    fast_stable_decode: bool = Field(default=False, strict=True)
+    # Within fast_stable_decode only. Keep False for a one-step reference.
+    fast_decode_burst: bool = Field(default=True, strict=True)
+    # Opt-in CPU SDK execution in the Engine's own Python process.
+    cell_execution: Literal["in_process"] = "in_process"
     # Legacy flags retain offline graph and network scheduling options only.
     # Neither flag enables approximate operator timing or decode folding.
     fast_approximate_decode: bool = False
     # Opt-in, per-Cell approximate timing. A window includes its measured step.
     fast_decode_reuse_window: int = Field(default=0, strict=True, ge=0, le=128)
+    # None upgrades an existing enabled Decode window to the range table.
+    # Explicit False retains the old bounded window for comparisons.
+    fast_decode_table: bool | None = None
+    fast_decode_kv_bucket: int = Field(default=512, strict=True, ge=1)
+    fast_decode_batch_bucket: int = Field(default=4, strict=True, ge=1)
     fast_prefill_reuse: bool = False
+    # Widen the enabled tables only. Validate against Detail for the deployment.
+    fast_wide_batch_reuse: bool = False
+    # Relative to each measured batch, never to the preceding snapshot.
+    # Zero retains strict network identity, including link-budget diagnostics.
+    fast_isl_latency_tolerance: float = Field(default=0.01, ge=0, le=0.01, allow_inf_nan=False)
     # Fast inference has one bandwidth ledger per Cell. The global option
     # is retained for paired experiments with the original shared network.
     fast_isl_scope: Literal["cell", "global"] = "cell"
@@ -135,7 +161,7 @@ class SimulationConfig(ComputeModeConfig):
 
     @model_validator(mode="after")
     def validate_ids(self):
-        if (self.fast_decode_reuse_window or self.fast_prefill_reuse) and (
+        if (self.fast_decode_reuse_window or self.fast_decode_table or self.fast_prefill_reuse) and (
                 self.compute_mode != "fast_mode" or self.timeline_granularity == "batch"
                 or self.compute_placement == "engine" or self.fast_isl_scope != "cell"):
             raise ValueError("batch timing reuse requires Fast request workers with Cell-local ISL")
@@ -150,15 +176,15 @@ class SimulationConfig(ComputeModeConfig):
                 or not set(self.fast_formation_distances_km) <= set(self.physical_link_bindings.values())):
             raise ValueError("formation distances require bound Fast orbital links and live device routing")
         if self.fast_cell_local_history and (
-                self.compute_mode != "fast_mode" or self.migrations or self.cell_selection not in (
+                self.compute_mode != "fast_mode" or self.cell_selection not in (
                     "nearest_per_turn", "least_loaded_per_turn", "session_fixed")
                 or any(r.prefix_hit_tokens for r in self.requests)):
             raise ValueError("local trace histories require Fast per-request selection and native prefix discovery")
         if self.fast_device_route_frames is not None and self.fast_orbital_route_frames is None:
             raise ValueError("Fast device route frames require Fast orbital routing")
         if self.fast_orbital_route_frames is not None and (
-                self.compute_mode != "fast_mode" or not self.physical_dataset or self.migrations):
-            raise ValueError("Fast orbital frames require an offline Fast scenario without KV migration")
+                self.compute_mode != "fast_mode" or not self.physical_dataset):
+            raise ValueError("Fast orbital frames require an offline Fast scenario")
         if self.communication.link_bandwidth_factors and (
                 self.compute_mode != "fast_mode" or not (self.physical_dataset or self.physical_network)):
             raise ValueError("Static link bandwidth factors require a Fast Mode physical topology")
@@ -169,8 +195,8 @@ class SimulationConfig(ComputeModeConfig):
         if self.output_delivery == "on_completion" and self.timeline_granularity == "batch":
             raise ValueError("on_completion delivery requires the request timeline")
         if self.cell_selection in ("nearest_per_turn", "least_loaded_per_turn", "session_fixed"):
-            if self.compute_mode != "fast_mode" or self.migrations:
-                raise ValueError("Case Study Cell policies require Fast Mode without KV migration")
+            if self.compute_mode != "fast_mode":
+                raise ValueError("Case Study Cell policies require Fast Mode")
         from astermind.engine import RUNTIME_NETWORK_FIELDS
 
         if set(self.runtime_network) - (set(RUNTIME_NETWORK_FIELDS) - {'transport_model','failure_policy','max_transfer_retries'}):
@@ -191,6 +217,21 @@ class SimulationConfig(ComputeModeConfig):
                 raise ValueError("duplicate Cell/request ID")
         if not self.cells:
             raise ValueError("at least one serving Cell required")
+        for cell in self.cells:
+            if cell.kernel_table_file is None:
+                if cell.isolated_isl_table_file:
+                    raise ValueError("isolated_isl_table_file requires kernel_table_file")
+                if cell.kernel_table_policy != "strict":
+                    raise ValueError("kernel_table_policy requires kernel_table_file")
+                continue
+            if self.compute_mode != "fast_mode":
+                raise ValueError("kernel_table_file requires fast_mode")
+            if cell.isolated_isl_table_file and (cell.fast_link_contention or cell.kernel_table_policy != "strict"):
+                raise ValueError("isolated ISL requires strict tables and independent operators")
+            if (cell.fast_roofline or cell.fast_glm_dsa_score or cell.fast_kv_pool_blocks
+                    or self.fast_approximate_prefill or self.fast_approximate_decode
+                    or self.fast_decode_reuse_window or self.fast_decode_table or self.fast_prefill_reuse):
+                raise ValueError("offline kernel tables cannot be combined with other timing shortcuts")
         if self.compute_mode == "fast_mode":
             if self.migrations and self.fast_isl_scope != "cell":
                 raise ValueError("Fast KV migration requires separate inference bandwidth domains")
@@ -214,6 +255,8 @@ class SimulationConfig(ComputeModeConfig):
                         if actual != cell.hardware_id:
                             raise ValueError(f"Cell {cell.id} GPU {placement.device} uses {actual} for Comm, expected {cell.hardware_id}")
         known = {c.id for c in self.cells}
+        if set(self.cell_power) - known:
+            raise ValueError("cell_power refers to an unknown Cell")
         if set(self.communication.cell_policies) - known:
             raise ValueError("communication policy refers to an unknown Cell")
         # Communication 9c08c9c SimulationConfig.validate_ids, adapted to the

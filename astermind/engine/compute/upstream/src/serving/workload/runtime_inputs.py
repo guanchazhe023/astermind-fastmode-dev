@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
+from contextlib import contextmanager
+from contextvars import ContextVar
 import functools
 import hashlib
 import json
@@ -62,6 +64,20 @@ _ROUTING_REPLAY_RECORD_FIELDS = {
 }
 _SEEDED_ROUTING_ALGORITHM = (
     "sha256_weighted_rejection_topk_without_replacement_model_step_v2")
+_GROUPED_ROUTING_ALGORITHM = "uniform_topk_adaptive_pcg64_binomial_counts_v1"
+_STEP_COUNTS = ContextVar("expert_step_counts", default=None)
+
+
+@contextmanager
+def expert_count_scope():
+    """Share immutable histograms only during one Fast plan construction."""
+    token = _STEP_COUNTS.set({})
+    try:
+        yield
+    finally:
+        _STEP_COUNTS.reset(token)
+
+
 _PROFILE_ROUTING_ALGORITHM = (
     "sha256_profile_weighted_topk_without_replacement_model_step_v1")
 _UNIFORM_ROUTING_DISTRIBUTION = "maximum_entropy_uniform_topk_v1"
@@ -855,7 +871,9 @@ def validate_expert_routing_provenance(
         label="FUSED_MOE routing",
     )
     if source_kind == "explicit_assumption":
-        if provenance["algorithm"] != _SEEDED_ROUTING_ALGORITHM:
+        if (provenance["algorithm"] != _SEEDED_ROUTING_ALGORITHM
+                and not (provenance["algorithm"] == _GROUPED_ROUTING_ALGORITHM
+                         and provenance["distribution"] == _UNIFORM_ROUTING_DISTRIBUTION)):
             raise ValueError(
                 "modeled FUSED_MOE routing uses a non-canonical algorithm")
         root_seed = provenance["root_seed"]
@@ -1139,10 +1157,10 @@ class ExpertRoutingInput:
                 raise ValueError(
                     "not-applicable expert routing cannot carry a source")
         elif self.source_kind == "explicit_assumption":
-            if self.algorithm != _SEEDED_ROUTING_ALGORITHM:
-                raise ValueError(
-                    "explicit expert routing assumption requires the "
-                    f"{_SEEDED_ROUTING_ALGORITHM!r} algorithm")
+            if (self.algorithm != _SEEDED_ROUTING_ALGORITHM
+                    and not (self.algorithm == _GROUPED_ROUTING_ALGORITHM
+                             and self.distribution == _UNIFORM_ROUTING_DISTRIBUTION)):
+                raise ValueError("unsupported explicit routing algorithm or distribution")
             if (isinstance(self.root_seed, bool)
                     or not isinstance(self.root_seed, int)):
                 raise TypeError(
@@ -1237,11 +1255,13 @@ class ExpertRoutingInput:
         cls,
         source_id: str,
         root_seed: int,
+        *,
+        grouped_counts: bool = False,
     ) -> "ExpertRoutingInput":
         return cls(
             "explicit_assumption",
             source_id,
-            _SEEDED_ROUTING_ALGORITHM,
+            _GROUPED_ROUTING_ALGORITHM if grouped_counts else _SEEDED_ROUTING_ALGORITHM,
             root_seed,
             None,
             None,
@@ -1510,6 +1530,9 @@ class ExpertRoutingInput:
                 expert_placement_strategy=expert_placement_strategy,
             )
             def build_counts():
+                if self.algorithm == _GROUPED_ROUTING_ALGORITHM and 2 * tokens >= num_experts:
+                    return _grouped_expert_counts(tokens, num_experts, topk,
+                                                  self.policy_descriptor_sha256, routing_group_id)
                 return seeded_expert_token_counts(
                     tokens,
                     num_experts,
@@ -1522,7 +1545,14 @@ class ExpertRoutingInput:
                     hot_expert_weight=self.hot_expert_weight,
                 )
 
-            counts = build_counts()
+            cache = _STEP_COUNTS.get()
+            if cache is None:
+                counts = build_counts()
+            else:
+                key = self.policy_descriptor_sha256, routing_group_id
+                if key not in cache:
+                    cache[key] = build_counts()
+                counts = cache[key]
             record_sha256 = _routing_record_sha256(policy_descriptor_sha256=self.policy_descriptor_sha256, step_id=step_id, layer_index=layer_index, moe_invocation_id=moe_invocation_id, schedule_step_sha256=schedule_step_sha256, tokens=tokens, num_experts=num_experts, topk=topk, tokens_per_expert=counts)
             provenance = {
                 "schema_version": 2,
@@ -2953,6 +2983,35 @@ def seeded_expert_routes(
         hot_expert_weight=hot_expert_weight))
 
 
+def _grouped_expert_counts(tokens, experts, topk, policy_id, group_id):
+    """Joint histogram for uniform distinct top-k draws, without token identities.
+
+    Among m remaining experts, each token still needing r picks includes the
+    current expert with probability r/m. Conditional on the groups, these
+    choices are independent. Move chosen tokens down one group in ascending
+    order so no token can choose this expert twice.
+    """
+    from numpy.random import Generator, PCG64
+
+    digest = hashlib.sha256(f"{policy_id}:{group_id}".encode("ascii")).digest()
+    draw = Generator(PCG64(int.from_bytes(digest, "big"))).binomial
+    # For very wide top-k, sample the uniformly excluded experts instead.
+    width = min(topk, experts - topk)
+    groups = [0] * width + [tokens]
+    counts = []
+    for remaining in range(experts, 0, -1):
+        selected = 0
+        for r in range(1, min(width, remaining) + 1):
+            n = groups[r]
+            if n:
+                take = n if r == remaining else int(draw(n, r / remaining))
+                groups[r] -= take
+                groups[r - 1] += take
+                selected += take
+        counts.append(selected if width == topk else tokens - selected)
+    return tuple(counts)
+
+
 def seeded_expert_token_counts(
     num_tokens: int, num_experts: int, topk: int, *, source_id: str,
     root_seed: int, moe_invocation_id: str,
@@ -3275,7 +3334,7 @@ _EXPERT_ROUTING_STEP_SHARED_SOURCE = tuple((name, globals()[name], globals()[nam
         globals()[name].__defaults__,
         None if globals()[name].__kwdefaults__ is None else dict(globals()[name].__kwdefaults__))
     for name in ("_shared_routing_group_id", "_validate_seeded_distribution",
-        "seeded_expert_token_counts", "profiled_expert_token_counts",
+        "seeded_expert_token_counts", "_grouped_expert_counts", "profiled_expert_token_counts",
         "_routing_record_sha256", "validate_expert_routing_provenance",
         "_validate_routing_invocation", "_shared_resolution_immutable",
         "_routing_record_json_supported", "_native_rebound_routing_record_sha256",

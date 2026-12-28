@@ -21,7 +21,7 @@ _DISPATCH_PAYLOADS = (
 
 
 def direct_ep_matrices(calls, execution, pool_name, step_id, *, replica_tokens=None,
-                       source_nodes=None):
+                       source_nodes=None, templates=None):
     """Return byte matrices for stage-local WideEP dispatches and combines."""
     pool = execution.deployment.worker_pools[pool_name]
     parallel = pool.parallel_plan.config
@@ -121,6 +121,11 @@ def direct_ep_matrices(calls, execution, pool_name, step_id, *, replica_tokens=N
             if (transfer.operation != operation or transfer.participants != ranks or extra or not row_bytes
                     or transfer.partition_bytes != tuple(count * row_bytes for count in rows)):
                 raise ValueError(f"Unexpected Direct WideEP transfer contract: {call.call_id}")
+            if templates is not None:
+                # Cache only the validated physical partition and ownership.
+                # The per-token routing ID and byte matrix belong to this step.
+                templates[call.call_id] = (seed_ranks, tokens, routed_rows, owners,
+                                           valid, returning, row_bytes)
             flow = zip(*matrix) if returning else matrix
             result[call.call_id] = tuple(tuple(count * row_bytes for count in row) for row in flow)
     if completed_invocations != expert_calls.keys() or not result:

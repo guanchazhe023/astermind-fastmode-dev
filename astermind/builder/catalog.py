@@ -6,6 +6,8 @@ from pathlib import Path
 
 import yaml
 
+from astermind.common.contracts import PUBLIC_COMPUTE_MODES
+
 HARDWARE = {
     "nvidia_a800": "NVIDIA A800",
     "nvidia_h200": "NVIDIA H200",
@@ -21,10 +23,7 @@ MODEL_NAMES = {
     "qwen3-30b-a3b": "Qwen3 30B A3B",
     "llama-3.1-8b-instruct": "Llama 3.1 8B Instruct",
 }
-COMPUTE_MODES = (
-    {"id": "detail_mode", "name": "Detail Mode"},
-    {"id": "fast_mode", "name": "Fast Mode (Detail backend)"},
-)
+COMPUTE_MODES = tuple({"id": key, "name": label} for key, label in PUBLIC_COMPUTE_MODES)
 FAST_EDITOR_GPU_LIMITS = {"nvidia_h200": 8, "nvidia_a800": 8, "ascend_910b": 8, "metax_c500": 4}
 
 

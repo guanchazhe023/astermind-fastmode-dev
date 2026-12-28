@@ -207,7 +207,7 @@
     "satB": "mixed"
   },
   "horizon_ns": 1000000000,
-  "compute_mode": "midlayer",
+  "compute_mode": "detail_mode",
   "communication": {
     "intra_mode": "IntraSatelliteRoofline"
   }

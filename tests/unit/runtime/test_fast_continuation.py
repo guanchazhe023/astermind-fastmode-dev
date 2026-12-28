@@ -28,6 +28,7 @@ class ContinuationTests(TestCase):
 
     def test_each_completion_returns_to_the_scheduler(self):
         worker = RequestWorker.__new__(RequestWorker)
+        worker.backend = Mock(decode_rows=None)
         worker.completed, worker.failures = [], []
         worker._closed = worker._dispatch_pending = False
         worker._requests, worker._completed, worker._failed = {"r": object()}, {}, {}

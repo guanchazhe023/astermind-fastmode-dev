@@ -1,46 +1,54 @@
-"""Cold scheduler startup and normal RPCs have different time budgets."""
-import unittest
-from unittest.mock import Mock, call, patch
-
-from astermind.engine.compute.latest_vllm_backend import LatestSchedulerProcess
-
-
-class SchedulerStartupTests(unittest.TestCase):
-    def context(self):
-        context=Mock();parent=Mock();child=Mock();process=Mock()
-        context.Pipe.return_value=(parent,child)
-        context.Process.return_value=process
-        process.is_alive.return_value=False
-        return context,parent,child,process
-
-    def test_cold_handshake_gets_startup_budget_while_rpc_retains_deadline(self):
-        context,parent,child,process=self.context()
-        parent.poll.return_value=True
-        parent.recv.side_effect=[('ok','runtime-ready'),('ok','step-ready')]
-        with patch('astermind.engine.compute.latest_vllm_backend.multiprocessing.get_context',return_value=context):
-            scheduler=LatestSchedulerProcess({},None,storage_options={})
-            self.assertEqual(scheduler.runtime_info,'runtime-ready')
-            self.assertEqual(scheduler.plan_step(1),'step-ready')
-            self.assertEqual(parent.poll.call_args_list,[call(180),call(60)])
-            parent.send.assert_called_once_with(('plan_step',(1,),{}))
-            scheduler.close()
-            process.join.assert_called_once()
-            child.close.assert_called_once()
-
-    def test_failed_handshake_still_closes_the_child_and_parent_pipes(self):
-        context,parent,child,process=self.context()
-        parent.poll.return_value=False
-        with patch('astermind.engine.compute.latest_vllm_backend.multiprocessing.get_context',return_value=context):
-            with self.assertRaisesRegex(TimeoutError,'180 seconds'):
-                LatestSchedulerProcess({},None,storage_options={})
-        parent.close.assert_called_once();child.close.assert_called_once()
-        process.join.assert_called_once()
-
-    def test_normal_rpc_timeout_is_not_extended_to_hide_hung_steps(self):
-        scheduler=LatestSchedulerProcess.__new__(LatestSchedulerProcess)
-        scheduler.pipe=Mock();scheduler.pipe.poll.return_value=False
-        with self.assertRaisesRegex(TimeoutError,'60 seconds'):scheduler.receive()
-        scheduler.pipe.poll.assert_called_once_with(60)
+"""Per-case CPU imports with independent local schedulers."""
+from unittest import TestCase
+from unittest.mock import Mock, patch
+from astermind.common.bootstrap import activate
+activate()
+from astermind.engine.compute.inline_cells import InlineRuntime
+from astermind.engine.compute.latest_vllm_backend import LatestScheduler
+from src.serving.backend import vllm_scheduler_process as sdk
 
 
-if __name__=='__main__':unittest.main()
+class SchedulerStartupTests(TestCase):
+    def setUp(self):
+        self.runtime = InlineRuntime()
+        self.addCleanup(self.runtime.close)
+        token = sdk.inline_runtime.set(self.runtime)
+        self.addCleanup(sdk.inline_runtime.reset, token)
+        for obj, name, value in (
+            (sdk, "_install_cpu_device_guard", frozenset()),
+            (sdk, "_verify_no_accelerator_access", None),
+            (LatestScheduler, "_identity", ("url", 1, "checked")),
+        ):
+            hook = patch.object(obj, name, return_value=value)
+            hook.start()
+            self.addCleanup(hook.stop)
+
+    def test_one_identity_and_independent_schedulers(self):
+        a, b = Mock(), Mock()
+        with patch("astermind.engine.compute.native_cell_storage.StorageControlPlane", side_effect=[a, b]):
+            first = LatestScheduler({}, None, storage_options={})
+            second = LatestScheduler({}, None, storage_options={})
+        LatestScheduler._identity.assert_called_once()
+        sdk._install_cpu_device_guard.assert_called_once()
+        first.plan_step(1)
+        a.plan_step.assert_called_once_with(1)
+        b.plan_step.assert_not_called()
+        first.close()
+        first.close()
+        a.close.assert_called_once()
+        b.close.assert_not_called()
+        second.close()
+        with self.assertRaisesRegex(RuntimeError, "closed"):
+            first.has_work()
+
+    def test_failed_device_guard_closes_the_local_plane(self):
+        with patch("astermind.engine.compute.native_cell_storage.StorageControlPlane") as ctor:
+            sdk._verify_no_accelerator_access.side_effect = RuntimeError("device")
+            with self.assertRaisesRegex(RuntimeError, "device"):
+                LatestScheduler({}, None, storage_options={})
+            ctor.return_value.close.assert_called_once()
+
+    def test_incompatible_sdks_are_rejected_before_constructing_a_cell(self):
+        self.runtime.guard("0.30")
+        with self.assertRaisesRegex(ValueError, "same vLLM"):
+            self.runtime.guard("0.31")

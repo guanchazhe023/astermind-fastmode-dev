@@ -105,11 +105,14 @@ def _unwind(parent, source, target):
     return tuple(reversed(path))
 
 
-def _hop_tree(adjacency, source, target=None, *, retain_edges=False):
+def _hop_tree(adjacency, source, target=None, *, retain_edges=False, goals=None):
     """Share BFS discovery and tie order between a point query and an entire row."""
     restricted = isinstance(adjacency, _QueryAdjacency)
     neighbors = adjacency.candidates if restricted else lambda node: adjacency.get(node, ())
     parent, queue = {source: None}, deque([source])
+    remaining = None if goals is None else set(goals) - {source}
+    if remaining is not None and not remaining:
+        return parent
     while queue:
         node = queue.popleft()
         if node == target:
@@ -117,6 +120,10 @@ def _hop_tree(adjacency, source, target=None, *, retain_edges=False):
         for edge in neighbors(node):
             if edge.target not in parent and (not restricted or adjacency.allows(edge)):
                 parent[edge.target] = edge if retain_edges else node
+                if remaining is not None:
+                    remaining.discard(edge.target)
+                    if not remaining:
+                        return parent
                 queue.append(edge.target)
     return parent
 
@@ -129,6 +136,30 @@ def satellite_hop_tree(net, snapshot, source):
     """All non-ground targets share the same ground-transit restriction."""
     adjacency = _QueryAdjacency(snapshot.adjacency, net, source, source, None, frozenset())
     return _hop_tree(adjacency, source, retain_edges=True)
+
+
+def satellite_hop_row(net, snapshot, source, targets):
+    """Select a row in the same order as individual min-hops queries.
+
+    Only for ordinary non-ground destinations on a DeviceNetworkState.
+    Previously selected (possibly non-shortest) routes remain authoritative.
+    The current search tree is private to this row and needs to reach only
+    the remaining endpoints, not the rest of the constellation.
+    """
+    tree = None
+    for index, target in enumerate(targets):
+        key = (source, target, "min_hops", None, frozenset())
+        found, selected = snapshot.get(key)
+        if not found:
+            snapshot.searches += 1
+            started = perf_counter()
+            if tree is None:
+                view = _QueryAdjacency(snapshot.adjacency, net, source, source, None, frozenset())
+                tree = _hop_tree(view, source, retain_edges=True, goals=targets[index:])
+            selected = route_from_tree(tree, target)
+            snapshot.search_wall_s += perf_counter() - started
+            snapshot.remember(key, selected)
+        yield selected
 
 
 def route_from_tree(tree, target):

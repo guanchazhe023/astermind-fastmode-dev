@@ -68,28 +68,25 @@ def create_scheduler(config, backend_config, model, hardware, *, export_embeddin
         if config.enable_chunked_prefill is False or config.long_prefill_token_threshold:
             raise NotImplementedError(
                 "the vLLM 0.11 adapter keeps chunked prefill enabled without a per-request cap")
-        python = os.environ.get("ORBITServe_VLLM011_PYTHON")
-        if python:
-            from .isolated_vllm011 import create_backend
-            return create_backend(python, backend_config, requested)
-        return VLLMBackend.from_model(backend_config, requested)
+        # The simulator itself must run in the matching SDK environment.
+        return VLLMBackend.from_model(backend_config, requested, in_process=True)
     if config.scheduler_adapter == "vllm_0_30":
-        if config.compute_mode == "fast_mode":
+        if config.compute_mode == "fast_mode" or config.enable_prefix_caching:
             return _fast_vllm030_with_byte_budget(config, backend_config.pool_name, model, hardware, requested)
         return _vllm030_with_byte_budget(config, backend_config, requested, model, hardware)
 
     from .cell_storage import capacity_inputs
-    from .latest_vllm_backend import LatestSchedulerProcess
+    from .latest_vllm_backend import LatestScheduler
 
-    process = LatestSchedulerProcess(backend_config, requested, storage_options={
+    scheduler = LatestScheduler(backend_config, requested, storage_options={
         "watermark": config.watermark,
         "capacity": capacity_inputs(config, model, hardware),
     })
     try:
-        actual_config = replace(backend_config, num_kv_blocks=process.runtime_info.capacity["num_kv_blocks"])
-        return VLLMBackend(actual_config, process)
+        actual_config = replace(backend_config, num_kv_blocks=scheduler.runtime_info.capacity["num_kv_blocks"])
+        return VLLMBackend(actual_config, scheduler)
     except BaseException:
-        process.close()
+        scheduler.close()
         raise
 
 

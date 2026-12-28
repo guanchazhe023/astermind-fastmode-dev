@@ -4,7 +4,6 @@ import sys
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from threading import Barrier
 from types import SimpleNamespace as NS
 from unittest import TestCase, skipUnless
 from unittest.mock import patch
@@ -39,148 +38,11 @@ class FastStartupTests(TestCase):
                 self.assertFalse(worker.call_args.args[0].enable_prefix_caching)
                 self.assertIs(backend.call_args.args[1], worker.return_value)
 
-    def test_template_key_ignores_only_ephemeral_directory(self):
-        from src.serving.backend.case_fork import template_inputs
-        from src.serving.backend.vllm import VLLMSchedulerConfig
-        with TemporaryDirectory() as left, TemporaryDirectory() as right:
-            for p in left, right:
-                (Path(p)/"config.json").write_bytes(b"model A")
-            def key(p, tp=2, budget=1, flags=(True,)):
-                return template_inputs((VLLMSchedulerConfig(model=p, tensor_parallel_size=tp),
-                                        "source", "main", 128, 32, 16, (budget,), (), "colocated", *flags))
-            self.assertEqual(key(left), key(right))
-            self.assertNotEqual(key(left), key(right, tp=4))
-            self.assertNotEqual(key(left), key(right, budget=2))
-            # Removing the session flag must distinguish even identical budgets.
-            self.assertNotEqual(key(left), key(right, flags=()))
-            (Path(right)/"config.json").write_bytes(b"model B")
-            self.assertNotEqual(key(left), key(right))
-
-    @skipUnless(sys.platform=="linux","Linux case fork server")
-    def test_automatic_preload_supports_one_or_more_native_workers(self):
-        with patch.object(info, "CaseModelInfo") as factory:
-            for prefix in (True, False):
-                self.cells[0].prefix_caching = prefix
-                for cells in (self.cells, self.cells[:1]):
-                    info.start(ROOT, cells, self.ids, None)
-                    self.assertIs(factory.call_args.args[-1], True)
-            info.start(ROOT, self.cells, self.ids, False)
-            self.assertIs(factory.call_args.args[-1], False)
-            self.ids["a"]["files"]["model"]["sha256"] = "other"
-            self.assertIsNone(info.start(ROOT, self.cells, self.ids, None))
-
-    def setUp(self):
-        self.env = patch.dict(os.environ, ORBITServe_VLLM030_SOURCE="/src",
-                              ORBITServe_VLLM030_PYTHON="/python")
-        self.env.start()
-        self.addCleanup(self.env.stop)
-        sub = patch.object(info.subprocess, "Popen")
-        self.launch = sub.start()
-        self.addCleanup(sub.stop)
-        self.launch.return_value.poll.return_value = 0
-        self.cells = [NS(id=k, deployment="colocated", parallel=NS(dp=1),
-                         scheduler_adapter="vllm_0_30", prefix_caching=True,
-                         model="configs/model/qwen3-8b.json") for k in ("a","b")]
-        self.ids = {k:{"files":{"model":{"sha256":"same"}}} for k in ("a","b")}
-
-    def start_case(self):
-        case = info.start(ROOT, self.cells, self.ids)
-        self.assertIsNotNone(case)
-        self.addCleanup(case.close)
-        return case
-
-    def test_only_this_case_hardware_files_are_preloaded(self):
-        with patch.object(info, "CaseModelInfo") as factory:
-            for cell in self.cells:
-                cell.hardware = "configs/hardware/nvidia_h200.yaml"
-            info.start(ROOT, self.cells, self.ids, True)
-            expected = str((ROOT / self.cells[0].hardware).resolve())
-            self.assertEqual(factory.call_args.kwargs["hardware_files"], (expected,))
-            self.cells[1].hardware = "configs/hardware/nvidia_a800.yaml"
-            info.start(ROOT, self.cells, self.ids, True)
-            self.assertEqual(factory.call_args.kwargs["hardware_files"],
-                             (expected, str((ROOT / self.cells[1].hardware).resolve())))
-            info.start(ROOT, self.cells, self.ids, False)
-            self.assertEqual(factory.call_args.kwargs["hardware_files"], ())
-
-    def test_preload_uses_the_validated_config_container(self):
-        import json
-        with patch.object(info, "CaseModelInfo") as factory:
-            for model in ("glm-5.3", "deepseek-v4-pro", "deepseek-v4-flash",
-                          "kimi-k2.6", "deepseek-v3", "qwen3-32b"):
-                with self.subTest(model=model):
-                    for cell in self.cells:
-                        cell.model = f"configs/model/{model}.json"
-                    expected = json.loads((ROOT / cell.model).read_bytes())["architectures"][0]
-                    self.assertIs(info.start(ROOT, self.cells, self.ids, True), factory.return_value)
-                    self.assertEqual(factory.call_args.args[3], expected)
-
-    def test_parallel_cases_and_failed_creation_restore_context(self):
-        a, b = self.start_case(), self.start_case()
-        self.assertNotEqual(a.root, b.root)
-        self.assertEqual(self.launch.call_count, 2)
-        gate = Barrier(2, timeout=5)
-        def create(cell):
-            gate.wait()
-            return info.current.get().root
-        with ThreadPoolExecutor(max_workers=2) as pool:
-            paths = list(pool.map(lambda c: c.call(create, self.cells[0]), [a,b]))
-        self.assertEqual(paths, [a.root,b.root])
-        with self.assertRaisesRegex(ValueError, "fail"):
-            a.call(lambda cell: (_ for _ in ()).throw(ValueError("fail")), self.cells[0])
-        self.assertIsNone(info.current.get())
-
-    def test_identity_mismatch_late_cache_and_private_copy(self):
-        case = self.start_case()
-        src, exe, sha = case.key
-        self.assertIsNone(case.for_worker(src,exe,"other"))
-        self.assertIsNone(case.for_worker(src/"other",exe,sha))
-        self.assertIsNone(case.for_worker(src,exe/"other",sha))
-        ready = Path(case.for_worker(src,exe,sha))
-        with TemporaryDirectory() as private, patch.dict(os.environ,VLLM_CACHE_ROOT=private):
-            self.assertFalse(info.seed_private_cache(ready))
-            (case.root/"inspecting").touch()
-            self.assertFalse(info.seed_private_cache(ready,timeout=0))
-            ready.mkdir()
-            (ready/"metadata.json").write_bytes(b"private-data")
-            self.assertTrue(info.seed_private_cache(ready))
-            file = Path(private)/"modelinfos/metadata.json"
-            self.assertEqual(file.read_bytes(),b"private-data")
-            file.write_bytes(b"changed")
-            self.assertEqual((ready/"metadata.json").read_bytes(),b"private-data")
-
-    def test_unfinished_helper_reaped_and_next_case_starts_empty(self):
-        self.launch.return_value.poll.return_value = None
-        a = info.start(ROOT, self.cells, self.ids)
-        (a.root/"ready").mkdir()
-        a.close()
-        self.launch.return_value.terminate.assert_called_once()
-        self.launch.return_value.wait.assert_called_once()
-        self.assertFalse(a.root.exists())
-        b = self.start_case()
-        self.assertFalse((b.root/"ready").exists())
-
-    def test_mixed_models_and_unsupported_config_do_not_preinspect(self):
-        self.ids["b"]["files"]["model"]["sha256"] = "different"
-        self.assertIsNone(info.start(ROOT,self.cells,self.ids))
-        self.cells[0].prefix_caching = False
-        for adapter in ("auto", "vllm_0_11"):
-            self.cells[0].scheduler_adapter = adapter
-            self.assertIsNone(info.start(ROOT,self.cells[:1],self.ids))
-        self.cells[0].scheduler_adapter = "vllm_0_30"
-        self.cells[0].parallel.dp = 2
-        self.assertIsNone(info.start(ROOT,self.cells[:1],self.ids))
-        self.launch.assert_not_called()
-
-    def test_launch_failure_preserves_cold_path(self):
-        self.launch.side_effect = OSError("helper unavailable")
-        self.assertIsNone(info.start(ROOT,self.cells,self.ids))
-
     def test_hardware_yaml_parsed_once_per_case_but_instances_are_private(self):
         import yaml
         from src.kernel.hardware_spec import HWSpec
         path=ROOT/"configs/hardware/nvidia_h200.yaml"
-        first, second = self.start_case(), self.start_case()
+        first, second = NS(hardware=info.HardwareInputs()), NS(hardware=info.HardwareInputs())
         with patch.object(yaml, "safe_load", wraps=yaml.safe_load) as parse:
             with ThreadPoolExecutor(max_workers=6) as pool:
                 configs=list(pool.map(first.hardware.load, [path]*12))
@@ -262,41 +124,58 @@ class FastStartupTests(TestCase):
             self.assertEqual(verify.call_count,2)
             self.assertIsNone(sdk._case_release)
 
-    def test_import_server_lifetime_and_environment(self):
-        with patch("src.serving.backend.case_fork.Server") as launch:
-            case = info.start(ROOT,self.cells,self.ids,share_imports=True)
-            with self.assertRaisesRegex(RuntimeError,"broken"):
+    @skipUnless(sys.platform == "linux", "Linux release monitoring")
+    def test_linked_extension_and_target_changes_invalidate_verification(self):
+        from src.serving.backend.case_release import watch_release
+        for change in ("retarget", "write", "replace"):
+            with TemporaryDirectory() as temp, self.subTest(change=change):
+                root = Path(temp) / "package"
+                root.mkdir()
+                so = Path(temp) / "library"
+                other = Path(temp) / "other"
+                so.write_bytes(b"a")
+                other.write_bytes(b"b")
+                link = root / "compiled.so"
+                link.symlink_to(so)
+                self.assertIsNone(watch_release(root))
+                watch = watch_release(root, linked_files=True)
+                self.assertIsNotNone(watch)
                 try:
-                    self.assertIs(case.server,launch.return_value)
-                    self.assertEqual(launch.call_args.args[-1]["CUDA_VISIBLE_DEVICES"],"")
-                    self.assertEqual(launch.call_args.args[-1]["OMP_NUM_THREADS"],"1")
-                    raise RuntimeError("broken")
+                    watch.check(root)
+                    if change == "write":
+                        so.write_bytes(b"c")
+                    elif change == "retarget":
+                        link.unlink()
+                        link.symlink_to(other)
+                    else:
+                        other.replace(so)
+                    with self.assertRaisesRegex(RuntimeError, "source changed"):
+                        watch.check(root)
                 finally:
-                    case.close()
-            launch.return_value.close.assert_called_once()
-            self.assertFalse(case.root.exists())
+                    watch.close()
 
-    def test_refuse_multithreaded_template(self):
-        from src.serving.backend.case_fork import check_single_thread
-        with patch.object(Path,"iterdir",return_value=iter(["1","2"])):
-            with self.assertRaisesRegex(RuntimeError,"multithreaded"):
-                check_single_thread()
-
-    def test_worker_timeout_then_exit(self):
-        from src.serving.backend.case_fork import Child, select, subprocess
-        if not hasattr(select, "poll"):
-            self.skipTest("requires poll")
-        reader, writer = os.pipe()
-        child = Child(101,reader,None)
-        try:
-            self.assertIsNone(child.poll())
-            with self.assertRaises(subprocess.TimeoutExpired):
-                child.wait(0)
-        finally:
-            os.close(writer)
-        self.assertEqual(child.wait(1),0)
-        self.assertEqual(child.poll(),0)
-        self.assertIsNone(child.fd)
+    def test_source_verification_cache_requires_an_unchanged_watched_tree(self):
+        from astermind.engine.compute.inline_cells import InlineRuntime
+        from src.serving.backend import vllm_scheduler_process as sdk
+        with TemporaryDirectory() as folder:
+            path = Path(folder)
+            src = path / "model.py"
+            src.write_text("a")
+            runtime = InlineRuntime()
+            self.addCleanup(runtime.close)
+            token = sdk.inline_runtime.set(runtime)
+            try:
+                first = sdk._package_python_manifest(path)
+                if path in runtime.manifests:
+                    self.assertIs(first, sdk._package_python_manifest(path))
+                    src.write_text("b")
+                    with self.assertRaisesRegex(RuntimeError, "source changed"):
+                        sdk._package_python_manifest(path)
+                else:
+                    src.write_text("b")
+                    self.assertNotEqual(first, sdk._package_python_manifest(path))
+            finally:
+                sdk.inline_runtime.reset(token)
 
     def test_compressed_trace_matches_native_rows_across_chunks(self):
         from astermind.engine.comm.event_runtime import TickTrace

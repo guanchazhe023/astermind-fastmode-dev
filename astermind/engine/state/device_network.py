@@ -340,6 +340,25 @@ class DeviceNetworkState(NetworkState):
             return self._directions.get((edge["link_id"], source, target))
         return self._meta[edge["link_id"]]
 
+    def prepare_static_devices(self):
+        """Index only unscheduled intra-satellite links and internal gates.
+
+        Physical edges, direction-specific schedules, contact windows and
+        device failures always use the live snapshot builder.
+        """
+        fixed = set()
+        for edge in self.edges:
+            link = edge["link_id"]
+            a, b = edge["endpoint_a"], edge["endpoint_b"]
+            if self.owner[a] != self.owner[b] or self.metadata(edge).get("physical_link_id"):
+                continue
+            directions = self.metadata(edge, a, b), self.metadata(edge, b, a)
+            if any(d and (d.get("schedule") or d.get("physical_link_id")) for d in directions):
+                continue
+            if len(self.link_frames[link]) == 1 and not self.link_frames[link][0].get("ready_s"):
+                fixed.add(link)
+        self.fixed_device_links = frozenset(fixed)
+
     def use_link_state_window(self, time_s):
         if self.indexed_fast_routes:
             self.physical.use_link_state_window(time_s)

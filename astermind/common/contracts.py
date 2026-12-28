@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from typing import Annotated, Literal
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
 
 
 Identifier = Annotated[str, Field(min_length=1, pattern=r"^[A-Za-z0-9_.:/-]+$")]
@@ -17,9 +17,31 @@ class Contract(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
 
+PUBLIC_COMPUTE_MODES = (("detail_mode", "Detail Mode"), ("fast_mode", "Fast Mode"))
+
+
+def _compute_mode_schema(schema):
+    # Offer only the two current choices. Old files may omit the mode and
+    # rely on the original midlayer dispatch, so keep that default internal.
+    schema["enum"] = [key for key, _ in PUBLIC_COMPUTE_MODES]
+    schema.pop("default", None)
+
+
 class ComputeModeConfig(Contract):
-    compute_mode: Literal["midlayer", "roofline", "detail_mode", "fast_mode"] = "midlayer"
+    compute_mode: Literal[
+        "detail_mode", "fast_mode", "midlayer", "roofline", "kernelplan_mode", "kernel_lut_mode"
+    ] = Field(default="midlayer", json_schema_extra=_compute_mode_schema)
     detail_prediction_method: Literal["midlayer", "roofline"] | None = None
+
+    @field_validator("compute_mode", mode="wrap")
+    @classmethod
+    def validate_public_mode(cls, value, handler):
+        try:
+            return handler(value)
+        except ValidationError:
+            # A Literal error would advertise every historical spelling.
+            choices = " or ".join(key for key, _ in PUBLIC_COMPUTE_MODES)
+            raise ValueError(f"Choose {choices}") from None
 
     @model_validator(mode="before")
     @classmethod
@@ -27,6 +49,8 @@ class ComputeModeConfig(Contract):
         if not isinstance(value, dict):
             return value
         legacy = value.get("compute_mode")
+        if legacy in ("kernalplanmode", "kernelplanmode", "kernalplan_mode"):
+            return {**value, "compute_mode": "kernelplan_mode"}
         if "compute_mode" not in value and value.get("detail_prediction_method") is not None:
             return {**value, "compute_mode": "detail_mode"}
         if legacy in ("midlayer", "roofline"):
@@ -45,6 +69,6 @@ class ComputeModeConfig(Contract):
 
     @property
     def executor_compute_mode(self):
-        if self.compute_mode == "detail_mode":
+        if self.compute_mode in ("detail_mode", "kernelplan_mode", "kernel_lut_mode"):
             return self.detail_prediction_method or "midlayer"
         return self.compute_mode

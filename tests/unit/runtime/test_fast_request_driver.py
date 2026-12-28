@@ -1,4 +1,5 @@
 """Private scheduling boundaries using deterministic 10 ns model steps."""
+from collections import Counter
 from types import SimpleNamespace as NS
 from unittest import TestCase
 from unittest.mock import Mock
@@ -11,7 +12,7 @@ from astermind.engine.compute.cell_compute import TimedCall, TimedPlan
 from src.kernel.kernel_spec import KernelKind
 from astermind.engine.compute.placement import RankPlacement
 from astermind.engine.compute.request_worker import LocalQueue, RequestWorker
-from astermind.engine.request_driver import select_request_paths
+from astermind.engine.request_driver import RequestDriver, select_request_paths
 
 
 class Scheduler:
@@ -50,6 +51,48 @@ class Scheduler:
 
 def arrival(rid, at, count):
     return CellRequest(rid, Time.from_ns(at), 1, count), None
+
+
+class PrivatePowerTests(TestCase):
+    def test_publish_only_continuous_intervals_with_the_same_energy(self):
+        driver = object.__new__(RequestDriver)
+        driver.cell_frames = object()
+        driver._active_offsets = {}
+        def observe(key, at, start, busy):
+            return driver._power_changed(key, dict(at=Time.from_ticks(at),
+                                                  active_since=start, active_ticks=busy))
+        self.assertTrue(observe("a", 10, 10, 0))
+        self.assertFalse(observe("a", 12, 12, 2))
+        self.assertTrue(observe("b", 12, 12, 2))
+        self.assertTrue(observe("a", 22, 22, 5))  # seven idle ticks
+        self.assertTrue(observe("a", 25, None, 8))
+        self.assertTrue(observe("a", 25, 25, 8))
+        self.assertFalse(observe("a", 29, 29, 12))
+        driver.cell_frames = None
+        self.assertTrue(observe("a", 30, 30, 13))
+
+    def test_same_power_with_session_update_publishes_at_exact_tick(self):
+        driver = object.__new__(RequestDriver)
+        cell = NS()
+        driver.sim = NS(cells={"a":cell}, config=NS(cell_power={"a":True}), kv=Mock())
+        driver.cell_frames = object()
+        driver._active_offsets = {"a":-10}
+        driver.host = NS(now=Time.from_ticks(12), push=Mock(), sequence=0)
+        driver.counts = Counter()
+        driver.summary = None
+        change = dict(at=Time.from_ticks(17), active_since=17, active_ticks=7,
+                      counts={}, kv=12, blocked=False, next_at=None, starts=(),
+                      completed=(), failures=(), releases=())
+        driver._receive("a", change)
+        driver.host.push.assert_not_called()
+        self.assertEqual(driver.host.sequence, 1)
+        driver._receive("a", dict(change, sessions=("change",)))
+        driver.host.push.assert_called_once()
+        self.assertEqual(driver.host.push.call_args.args[0], change["at"])
+        driver.sim.kv.observe.assert_not_called()
+        driver.host.push.call_args.kwargs["payload"]()
+        driver.sim.kv.observe.assert_called_once_with("a", ("change",), change["at"])
+        self.assertEqual(cell.active_ticks, 7)
 
 
 class LocalQueueTests(TestCase):

@@ -52,9 +52,18 @@ class OrderedServices:
     def __init__(self):
         self._last = None
         self._seed = None
+        self.prices_indexed = False
 
     @classmethod
     def build(cls, graph, descriptors, samples):
+        tape = cls.compile_tape(graph)
+        if not tape or any(samples.get(d[1]) is None for d in descriptors.values()):
+            return None
+        return tape.rebind(graph, descriptors, samples)
+
+    @staticmethod
+    def compile_tape(graph):
+        """Compile dependency structure without touching any network frame."""
         parents = [[] for _ in graph.nodes]
         for i, children in enumerate(graph.successors):
             for child in children:
@@ -62,17 +71,14 @@ class OrderedServices:
                     return None
                 parents[child].append(i)
         tape, regs, frontier = [], [], []
-        remote = {}
+        slots = set()
         count = last = 0
         for i, (slot, _, link) in enumerate(graph.nodes):
             ancestor = max((frontier[j] for j in parents[i]), default=0)
             if link:
-                if ancestor != last or slot not in descriptors:
+                if ancestor != last:
                     return None
-                sample = samples.get(descriptors[slot][1])
-                if sample is None:
-                    return None
-                remote[slot] = sample.elapsed
+                slots.add(slot)
                 count += 1
                 last = ancestor = i+1
             frontier.append(ancestor)
@@ -85,9 +91,7 @@ class OrderedServices:
         compiled = compile_ticks(tape)
         if not compiled or not count:
             return None
-        item = cls()
-        item.graph, item.compiled, item.remote, item.count = graph, compiled, remote, count
-        return item
+        return _TransferTape(graph.nodes, graph.successors, compiled, frozenset(slots), count)
 
     def solve(self, prices):
         # The same immutable service tuple can recur for many consecutive
@@ -141,16 +145,52 @@ class OrderedServices:
         return self.tape().rebind(graph, descriptors, samples)
 
 
+def _device_pairs(routes, devices):
+    """Share BFS discovery within one source without changing link pricing."""
+    from astermind.engine.network_host import DeviceCommunicationRuntime
+    from astermind.engine.state.device_network import DeviceNetworkState
+    from astermind.engine.policies.routing import get_routing_policy, min_hops, satellite_hop_row
+
+    if (len(devices) > 2 and type(routes) is TargetRoutes and routes.routing_policy == "min_hops"
+            and type(routes.network) is DeviceCommunicationRuntime
+            and not {"route", "_select_route"}.intersection(vars(routes))
+            and get_routing_policy("min_hops") is min_hops):
+        host = routes.network.host
+        net, at = host.net, host.now
+        topology = routes.network.topology
+        if (type(net) is DeviceNetworkState and net.start_s <= at < net.end_s
+                and "resolve_pair" not in vars(routes.network)
+                and not {"select_route", "route_node_allowed"}.intersection(vars(net))
+                and all(d in topology.devices and topology.devices[d].kind == "gpu"
+                        for d in devices)):
+            endpoints = {d: (topology.egress[d], topology.ingress[d]) for d in devices}
+            if all(n in net.nodes and net.owner[n] not in net.ground_owners
+                   for pair in endpoints.values() for n in pair):
+                snapshot = net.path_route_snapshot(at)
+                for src in devices:
+                    others = [d for d in devices if d != src]
+                    targets = tuple(endpoints[d][1] for d in others)
+                    row = satellite_hop_row(net, snapshot, endpoints[src][0], targets)
+                    for dst, route in zip(others, row, strict=True):
+                        if route is not None:
+                            try:
+                                yield src, dst, routes.project_selected(route, 1)
+                            except NoRouteError:
+                                continue
+                return
+    for src, dst in permutations(devices, 2):
+        try:
+            yield src, dst, routes.route(src, dst, 1)
+        except NoRouteError:
+            continue
+
+
 def project(routes, devices):
     """Include transit satellites, reverse edges and shared capacity gates."""
     frame = copy(routes.frame)
     paths, keys = {}, set()
     nodes = set(devices)
-    for a, b in permutations(devices, 2):
-        try:
-            path = routes.route(a, b, 1)
-        except NoRouteError:
-            continue
+    for a, b, path in _device_pairs(routes, devices):
         paths[a, b] = path
         nodes.update(path["path"])
         for link, src, dst in path["resources"]:
@@ -214,20 +254,130 @@ class CellRoutes(TargetRoutes):
         return path
 
 
+# ISLSim reports these diagnostics in addition to the effective service.
+# Keep route, bandwidth, modulation, feasibility and unknown attributes exact.
+_LINK_DIAGNOSTICS = frozenset({
+    "received_power_w", "snr_db", "path_loss_db", "islsim_latency_ms",
+    "uncapped_bandwidth_bps", "islsim_total_bw_gbps", "islsim_per_channel_bw_gbps",
+})
+
+
+@dataclass(frozen=True, slots=True)
+class DelayProfile:
+    """Shared by all measurements from one network state, local to this Cell."""
+    generation: int
+    delays: tuple
+
+    def accepts(self, current, tolerance):
+        return (self.generation == current.generation
+                and all(base - base * tolerance <= now <= base + base * tolerance
+                        for base, now in zip(self.delays, current.delays, strict=True)))
+
+
+def _batch_supply(edges, tolerance):
+    # Only the cache key is normalized. CellRoutes and ISLSim use live edges.
+    fixed, delays = {}, {}
+    for key, edge in edges.items():
+        fields = {k: v for k, v in edge.items() if k != "index"}
+        if (tolerance and fields.get("source_owner") != fields.get("target_owner")
+                and "latency_ns" in fields):
+            delays[key] = fields["latency_ns"]
+            fields["latency_ns"] = None
+            attrs = fields.get("attributes", {})
+            if attrs.get("capacity_model") == "islsim":
+                fields["attributes"] = {k: v for k, v in attrs.items() if k not in _LINK_DIAGNOSTICS}
+        fixed[key] = fields
+    return fixed, tuple(delays[k] for k in sorted(delays))
+
+
+@dataclass(frozen=True, slots=True)
+class InputService:
+    """One complete input broadcast, before any device kernel was released."""
+    ticks: int
+    serial: int
+    generation: int
+    allocations: int
+
+    def charge(self, frame, count=1):
+        # Account for the original collective separately from DAG slots.
+        # Every probe was drained. There is no flow or reservation to carry.
+        frame.operators += count
+        frame.input_hits += count
+        c = frame.runtime
+        c.serial += self.serial * count
+        c.generation += self.generation * count
+        c.stats["rate_allocations"] += self.allocations * count
+
+
+def finish_ordered(frame, duration, count, tokens):
+    """Charge the input prefix and the DAG atomically inside one frame."""
+    inputs = getattr(frame, "input_prices", None)
+    if inputs is None:
+        return frame._finish(duration, count)
+    service = inputs.get(tokens)
+    if service is None or not frame.input_idle():
+        return None
+    span = frame._finish(duration + service.ticks, count)
+    if span is not None:
+        service.charge(frame)
+    return span
+
+
 class CellISL:
     # Task lifetimes are bounded by the worker's inclusive case horizon.
     # Keep a single deadline there instead of one closure per operator.
     horizon = None
+    input_prices = None
+    input_hits = 0
 
-    def __init__(self, loop, policy, end):
+    def __init__(self, loop, policy, end, *, latency_tolerance=0.01):
         self.loop, self.end = loop, end
+        self.latency_tolerance = latency_tolerance
+        self.delay_profile = None
         self.runtime = RuntimeCommunication(self, loop, policy, shared_bandwidth=True)
         self.runtime.prepare_fast_frames()
         self.runtime.trace = _CountOnly()
         self.plans = CellTransfers()
         self.tapes = {}
+        self.transfer_prices = {}
         self.version = 0
+        self.reuse_version = 0
+        self._supply = None
         self.operators = self.reuses = self.previous = self.last_batch = 0
+
+    def input_idle(self):
+        c = self.runtime
+        return (not c.tasks and not c.active and not c.flows and not c.isl.usage
+                and not c.closed and self.loop.next_at is None
+                and type(c.allocator) is FlowAllocator and "rates" not in vars(c.allocator))
+
+    def capture_input(self, tokens, operator):
+        """Learn the exact ISLsim service of an idle rank-zero broadcast.
+
+        Input distribution is upstream of all device operations on DP1.
+        Learn only from a successful live submission using the complete
+        participant set. Each network refresh discards every observation.
+        """
+        prices = self.input_prices
+        if (prices is None or tokens in prices or len(prices) >= 64 or not self.input_idle()
+                or operator != CommunicationOperator("broadcast", None, self.input_devices,
+                       tokens * 8, "payload", cell_id=self.input_cell, task_id=operator.task_id)):
+            return None
+        c = self.runtime
+        start = self.loop.now_s.ticks
+        serial, generation = c.serial, c.generation
+        allocations = c.stats["rate_allocations"]
+
+        def delivered():
+            end = self.loop.now_s.ticks
+            if (self.input_prices is not prices or not self.input_idle() or end <= start
+                    or (self.until is not None and end >= self.until.ticks)
+                    or (self.end is not None and end >= self.end.ticks)):
+                return
+            prices[tokens] = InputService(end - start, c.serial - serial,
+                c.generation - generation, c.stats["rate_allocations"] - allocations)
+
+        return delivered
 
     def state_version(self):
         return self.version
@@ -241,6 +391,23 @@ class CellISL:
     def refresh(self, packet):
         self.since = self.loop.now_s
         self.version += 1
+        if self.input_prices is not None:
+            self.input_prices = {}
+        # Compare only this Cell's projected paths and service resources.
+        # Epoch, absolute time and unrelated constellation edges are excluded.
+        frame, policy, paths, edges = packet
+        fixed, delays = _batch_supply(edges, self.latency_tolerance)
+        supply = (policy, {pair: (p["path"], p["resources"]) for pair, p in paths.items()},
+                  fixed,
+                  frame.shared_capacity_pools_bps, frame.node_states, frame.intra_by_owner)
+        if supply != self._supply:
+            self.reuse_version += 1
+            self._supply = supply
+            self.delay_profile = DelayProfile(self.reuse_version, delays) if delays else None
+        elif self.delay_profile is not None and self.delay_profile.delays != delays:
+            # A real prediction crossing this update still cannot be published.
+            self.reuse_version += 1
+            self.delay_profile = DelayProfile(self.delay_profile.generation, delays)
         self.router = CellRoutes(packet)
         self.until = self.router.frame.valid_until_s
         # Frame delivery is fenced by the Engine. No second frame timer.
@@ -248,8 +415,50 @@ class CellISL:
         # Graph dependencies survive a frame. Every measured duration,
         # route and payload binding is scoped to the newly delivered frame.
         self.samples, self.layouts, self.ordered = {}, {}, {}
+        self.transfer_prices.clear()
         self.point_paths = {}
         self.runtime.network_changed()
+
+    def ordered_table(self, dag, nlocal):
+        """Reuse measured transfer slots, never another path or batch time.
+
+        Only a private DAG with a proof of strictly ordered transfers can
+        enter here. Its complete physical transfer list includes the rank,
+        pool, endpoints, sizes and call suffixes. Even an identical list
+        gets a new recipe when the local DAG or its slot numbering changes.
+        """
+        graph, tape, key = dag.graph, dag.tape, dag.transfers
+        item = self.ordered.get(id(graph))
+        if item is not None and item.graph is not graph:
+            return None
+        if item is not None and item.prices_indexed:
+            return item
+        if (not tape or not key or tape.count != len(key)
+                or tape.nodes is not graph.nodes or tape.successors is not graph.successors):
+            return item
+        if item is not None:
+            if key not in self.transfer_prices and len(self.transfer_prices) < 64:
+                slots = range(nlocal, nlocal + len(key))
+                if len(item.remote) == len(key) and all(i in item.remote for i in slots):
+                    self.transfer_prices[key] = tuple(item.remote[i] for i in slots)
+            item.prices_indexed = True
+            return item
+        if id(graph) in self.ordered:
+            return None
+        prices = self.transfer_prices.get(key)
+        if not prices:
+            return None
+        remote = dict(enumerate(prices, nlocal))
+        if remote.keys() != tape.slots:
+            return None
+        recipe = OrderedServices()
+        recipe.graph, recipe.compiled = graph, tape.compiled
+        recipe.count, recipe.remote = tape.count, remote
+        recipe.prices_indexed = True
+        if len(self.ordered) >= 32:
+            self.ordered.clear()
+        self.ordered[id(graph)] = recipe
+        return recipe
 
     def submit(self, op, done, failed, task_id):
         self.operators += 1
@@ -343,7 +552,7 @@ class CellISL:
                 return False
         return True
 
-    def duration(self, schedule, executor, step_id, pool, execution, calls):
+    def duration(self, schedule, executor, step_id, pool, execution, calls, *, tape=None):
         if self.runtime.tasks or self.runtime.active:
             return None
         graph, prices = schedule.program, schedule.services
@@ -351,7 +560,7 @@ class CellISL:
         if recipe is None:
             # OperatorGraph payload updates deliberately have independent
             # identities. Only the unchanged, proven chain can use its tape.
-            template = self.tapes.get(id(graph.nodes))
+            template = tape or self.tapes.get(id(graph.nodes))
             if template is not None:
                 from astermind.engine.comm.native_intra import native_enabled
                 if native_enabled(executor.comm.policy, executor.cell_id):

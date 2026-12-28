@@ -1,7 +1,6 @@
 """Linux change detection for one verified local vLLM release during startup.
 
-The descriptor belongs to a disposable CPU fork server. Children inherit the
-same event queue and only poll it, so one change invalidates every reader.
+The startup owner polls the same queue until all scheduler instances are ready.
 """
 import ctypes
 import os
@@ -15,6 +14,7 @@ class ReleaseWatch:
         self.root = root
         self.fd = fd
         self.device_inode = self._identity()
+        self.linked_files = {}
 
     def _identity(self):
         st = self.root.stat()
@@ -25,14 +25,16 @@ class ReleaseWatch:
         # descriptor errors all invalidate this case, including after fork.
         poller = select.poll()
         poller.register(self.fd, select.POLLIN)
-        if root != self.root or self._identity() != self.device_inode or poller.poll(0):
+        if (root != self.root or self._identity() != self.device_inode or poller.poll(0)
+                or any(not os.path.samestat(path.stat(), original)
+                       for path, original in self.linked_files.items())):
             raise RuntimeError("vLLM source changed during case startup")
 
     def close(self):
         os.close(self.fd)
 
 
-def watch_release(root: Path):
+def watch_release(root: Path, *, linked_files=False):
     """Decline sharing if the tree cannot be completely watched."""
     if sys.platform != "linux":
         return None
@@ -49,9 +51,18 @@ def watch_release(root: Path):
         stack = [root]
         while stack:
             path = stack.pop()
-            if path.is_symlink() or libc.inotify_add_watch(fd, os.fsencode(path), changes) < 0:
+            if libc.inotify_add_watch(fd, os.fsencode(path), changes) < 0:
                 return None
-            if path.is_dir():
+            if path.is_symlink():
+                # Editable SDKs link compiled extensions into the source tree.
+                # Watch the link *and* its file, and recheck the target inode.
+                # Never follow a directory link or accept a dangling link.
+                if not linked_files or not path.is_file():
+                    return None
+                watch.linked_files[path] = path.stat()
+                if libc.inotify_add_watch(fd, os.fsencode(path.resolve(strict=True)), changes) < 0:
+                    return None
+            elif path.is_dir():
                 stack.extend(path.iterdir())
             elif not path.is_file():
                 return None

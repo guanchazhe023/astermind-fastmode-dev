@@ -262,7 +262,7 @@
       "context_id": "c0"
     }
   ],
-  "compute_mode": "midlayer",
+  "compute_mode": "detail_mode",
   "communication": {
     "intra_mode": "IntraSatelliteRoofline"
   }

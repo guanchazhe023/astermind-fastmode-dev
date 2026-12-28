@@ -2,6 +2,7 @@
 
 import time
 from collections import Counter
+from contextlib import contextmanager
 from dataclasses import asdict
 
 from astermind.engine.cell_bridge import CellTransferExecutor
@@ -13,6 +14,35 @@ from astermind.engine.timeline import nanoseconds
 from astermind.common.bootstrap import activate
 from astermind.engine.network_host import DeviceCommunicationRuntime, DeviceRuntimeHost
 from astermind.builder.physical.loading import load_physics
+
+
+@contextmanager
+def _table_event_allocations(enabled):
+    """Amortize cyclic GC during dense native initialization or event export.
+
+    Limit this to a standalone, offline interpreter using CPython defaults.
+    Cyclic collection stays enabled. Never overwrite a caller's GC policy.
+    """
+    if not enabled:
+        yield
+        return
+    import gc
+    import sys
+    import threading
+
+    previous = gc.get_threshold()
+    if (sys.implementation.name != "cpython" or not gc.isenabled()
+            or previous != (700, 10, 10) or threading.active_count() != 1
+            or threading.current_thread() is not threading.main_thread()):
+        yield
+        return
+    burst = (32768, *previous[1:])
+    gc.set_threshold(*burst)
+    try:
+        yield
+    finally:
+        if gc.get_threshold() == burst:
+            gc.set_threshold(*previous)
 
 
 class Simulation:
@@ -33,8 +63,7 @@ class Simulation:
         share_cpu_imports=None,
     ):
         self.cells = {}
-        self._model_inspection = None
-        self._import_server = None
+        self._inline_runtime = None
         self.network = self.host = self._physics_lifetime = None
         try:
             self._initialize(
@@ -45,17 +74,10 @@ class Simulation:
                 physical_output_dir=physical_output_dir,
                 startup_progress=startup_progress,
                 on_batch_complete=on_batch_complete,
-                cell_init_workers=cell_init_workers,
-                preinspect_model=preinspect_model,
-                share_cpu_imports=share_cpu_imports,
             )
         except BaseException:
             self.close()
             raise
-        finally:
-            if self._model_inspection is not None:
-                self._model_inspection.close()
-                self._model_inspection = None
 
     def _initialize(
         self,
@@ -67,13 +89,11 @@ class Simulation:
         physical_output_dir=None,
         startup_progress=None,
         on_batch_complete=None,
-        cell_init_workers=None,
-        preinspect_model=True,
-        share_cpu_imports=None,
     ):
-        from astermind.engine.startup_resources import startup_policy
-
-        self.cell_startup_policy = startup_policy(len(config.cells), cell_init_workers)
+        # Legacy constructor hints no longer select a process layout. All
+        # native schedulers share this interpreter, including DP and PD pools.
+        self.cell_startup_policy = dict(workers=1, source="in_process")
+        self.share_cpu_imports = False
         startup = time.perf_counter()
         self.startup_stages = []
         stage_started, previous = startup, None
@@ -89,28 +109,35 @@ class Simulation:
 
         report("bootstrap")
         self.config = config
+        # A bounded histogram of offline input sizes only. Never run a second
+        # scheduler or expose arrival times, outputs or future Cell decisions.
+        self._graph_prompt_hints = ()
+        if any(getattr(c, "kernel_table_file", None) and c.kernel_table_policy in ("strict", "family")
+               for c in config.cells):
+            sizes = Counter(r.input_tokens for r in config.requests)
+            hints = [q for q, _ in sizes.most_common(2)]
+            if len(hints) == 1 and sizes[hints[0]] > 1:
+                hints.append(hints[0])
+            self._graph_prompt_hints = tuple(hints)
         self.root = activate(midlayer_root)
         from astermind.engine.compute.provenance import inputs
         self.native_inputs = inputs(self.root,config.cells)
         self.cells = {}
         self.network = self.host = self._physics_lifetime = None
         self.topology = config.topology()
-        if (preinspect_model and config.compute_mode == "fast_mode" and
-                cell_factory is None and network_factory is None):
-            from src.serving.backend.case_model_info import start
-            self._model_inspection = start(self.root, config.cells, self.native_inputs["cells"], share_cpu_imports)
-        if share_cpu_imports and self._model_inspection is None:
-            raise ValueError("CPU import sharing requires homogeneous Fast DP1 native CPU Cells")
-        self.share_cpu_imports = bool(self._model_inspection and self._model_inspection.server is not None)
-        if self.share_cpu_imports:
-            self._import_server = self._model_inspection
-            self._model_inspection = None
         report("physics")
         self.physical, self._physics_lifetime = load_physics(
             config, physical_output_dir
         )
         report("network")
         self.host = DeviceRuntimeHost(self.topology, config, self.physical)
+        if (self._graph_prompt_hints and config.compute_mode == "fast_mode"
+                and not self.host.controller and not on_batch_complete and not network_factory
+                and not hasattr(self.host.net, "fast_device_index")
+                and not hasattr(self.host.net, "prepared_route_frames")):
+            self.host.net.prepare_static_devices()
+            if self.physical is not None:
+                self.physical._frame_sample = ()
         self.loop = self.host.timeline
         self.network = (network_factory or DeviceCommunicationRuntime)(
             self.host, self.topology
@@ -137,9 +164,11 @@ class Simulation:
                 on_batch_complete=on_batch_complete)
             for cell in config.cells
         }
-        from astermind.engine.record_store import CompressedRecords
-        self.host.log = CompressedRecords()
-        self.loop.events = CompressedRecords()
+        from astermind.engine.record_store import ClockRecords, CompressedRecords
+        log_type = (ClockRecords if self._graph_prompt_hints and config.compute_mode == "fast_mode"
+                    and not self.host.controller and not on_batch_complete else CompressedRecords)
+        self.host.log = log_type()
+        self.loop.events = log_type()
         self.cells, self.requests = {}, {r.id: r for r in config.requests}
         self._remaining_requests = len(self.requests)
         self.state = {
@@ -162,7 +191,9 @@ class Simulation:
         self._received_chunks = {r.id: set() for r in config.requests}
         self._cell_configs = {c.id: c for c in config.cells}
         from astermind.engine.compute.cell_storage import SessionHistoryStore
+        from astermind.engine.state.session_kv import SessionKV
 
+        self.kv = SessionKV(self._cell_configs)
         self.history = SessionHistoryStore()
         self.migrations = NetworkKVMigration(
             self.loop,
@@ -170,6 +201,12 @@ class Simulation:
             {c.id: {p.rank: p.device for p in c.placements} for c in config.cells},
         )
         self._session_cells = {}
+        if config.compute_mode == "fast_mode":
+            # The request state table includes future and completed traffic.
+            # Keep the ordinary policy's exact active and in-transit counts.
+            self._assigned_load = Counter()
+            self._input_load = Counter()
+        self._migration_sessions = frozenset(m.session_id for m in config.migrations)
         self._legacy_cell_local_history = (
             config.fast_cell_local_history or (config.fast_orbital_route_frames is not None
             and config.cell_selection == "least_loaded_per_turn")
@@ -177,28 +214,28 @@ class Simulation:
         if config.compute_mode == "fast_mode" and config.cell_selection == "least_loaded_per_turn":
             self._case_study_load = Counter()
         if (config.compute_mode == "fast_mode" and network_factory is None
-                and config.cell_selection in ("nearest_per_turn", "least_loaded_per_turn")
+                and config.cell_selection in ("nearest_per_turn", "least_loaded_per_turn",
+                                               "least_loaded", "nearest")
                 and self.host.orbital_frames is None and self.host.spec.routing_policy == "min_hops"
                 and any(r.cell is None for r in config.requests)):
             from astermind.engine.policies.selection_snapshot import SelectionSnapshots
             self.selection_snapshots = SelectionSnapshots(self)
         self.cell_init_workers = self.cell_startup_policy["workers"]
         if cell_factory is None:
-            # Resolve the native module graph on the owning thread first.
-            from astermind.engine.compute.serving import ServingScheduler  # noqa: F401
-            from astermind.engine.startup import initialize_cells
-
-            create = self._native_cell
-            inspection = self._import_server or self._model_inspection
-            if inspection is not None:
-                from functools import partial
-                create = partial(inspection.call, create)
-            self.cells = initialize_cells(
-                config.cells,
-                create,
-                workers=self.cell_init_workers,
-                progress=lambda **details: report("cells", **details),
-            )
+            from astermind.engine.compute.inline_cells import InlineRuntime
+            self._inline_runtime = InlineRuntime(share_page_numbers=(
+                config.compute_mode == "fast_mode" and len(config.cells) > 1))
+            # Native page pools contain many long-lived Python objects.
+            # Avoid scanning the growing pool after every few hundred
+            # allocations. Restore the caller's policy before replay.
+            dense = (config.compute_mode == "fast_mode" and len(config.cells) > 1
+                     and self._graph_prompt_hints and startup_progress is None
+                     and network_factory is None and not self.host.controller)
+            with _table_event_allocations(dense):
+                for index, c in enumerate(config.cells, 1):
+                    report("cell", cell=c.id, index=index, total=len(config.cells))
+                    self.cells[c.id] = self._inline_runtime.create(self._native_cell, c)
+                self._inline_runtime.finish_startup()
         else:
             # Injected factories may mutate shared state during construction.
             self.cell_init_workers = 1
@@ -208,8 +245,6 @@ class Simulation:
                 self.cells[c.id] = cell_factory(
                     c, self.loop, self._completed, self._output, self.executor
                 )
-        if self._import_server is not None:
-            self._import_server.server.confirm()
         report("ready")
         self.startup_wall_s = time.perf_counter() - startup
 
@@ -220,6 +255,10 @@ class Simulation:
         from astermind.engine.compute.deployment import validate_cell_deployment
 
         p = cell.parallel
+        contract = None
+        if cell.isolated_isl_table_file:
+            from astermind.engine.comm.isolated_table import network_contract
+            contract = network_contract(self.config, cell)
         config = MidlayerCellConfig(
             self.root, model_file=cell.model, hardware_file=cell.hardware,
             hardware_id=cell.hardware_id, max_model_len=cell.max_model_len,
@@ -234,7 +273,14 @@ class Simulation:
             tensor_parallel_size=p.tp, pipeline_parallel_size=p.pp,
             data_parallel_size=p.dp, sequence_parallel_size=p.sp,
             deployment=cell.deployment, execution_mode=cell.execution_mode,
-            compute_mode=cell.detail_prediction_method or self.config.executor_compute_mode,
+            compute_mode=("midlayer" if cell.kernel_table_file else
+                          cell.detail_prediction_method or self.config.executor_compute_mode),
+            kernelplan_templates=bool(cell.kernel_table_file) or self.config.compute_mode in (
+                "kernelplan_mode", "kernel_lut_mode"),
+            kernel_table_file=cell.kernel_table_file, kernel_table_policy=cell.kernel_table_policy,
+            graph_prompt_hints=self._graph_prompt_hints if cell.kernel_table_file else (),
+            isolated_isl_table_file=cell.isolated_isl_table_file, isolated_isl_contract=contract,
+            kernel_lut=self.config.compute_mode == "kernel_lut_mode",
             fast_glm_dsa_score=cell.fast_glm_dsa_score, fast_roofline=cell.fast_roofline,
             fast_kv_pool_blocks=(cell.fast_kv_pool_blocks
                                  if self.config.executor_compute_mode == "fast_mode" else None),
@@ -332,10 +378,31 @@ class Simulation:
         previous = state["status"]
         loads = getattr(self, "_case_study_load", None)
         previous_cell = state.get("cell")
+        assigned = getattr(self, "_assigned_load", None)
+        if assigned is not None and ("status" in changes or "cell" in changes):
+            # Ordinary least_loaded includes a computing request until the
+            # status actually changes. The per-turn policy below has a
+            # distinct boundary at compute_complete_ns.
+            current = changes.get("status", previous)
+            cell = changes.get("cell", previous_cell)
+            if previous in ("input", "computing") and previous_cell is not None:
+                assigned[previous_cell] -= 1
+                if previous == "input":
+                    self._input_load[previous_cell] -= 1
+            if current in ("input", "computing") and cell is not None:
+                assigned[cell] += 1
+                if current == "input":
+                    self._input_load[cell] += 1
         if (loads is not None and previous_cell and previous in ("input", "computing")
                 and "compute_complete_ns" not in state):
             loads[previous_cell] -= 1
         state.update(changes)
+        driver = getattr(self, "request_driver", None)
+        if getattr(driver, "lookahead", False) and (previous == "input" or state["status"] == "input"):
+            if previous == "input":
+                driver.pending_inputs[previous_cell] -= 1
+            if state["status"] == "input":
+                driver.pending_inputs[state["cell"]] += 1
         if changes.get("status") in ("completed", "failed") and previous not in ("completed", "failed"):
             self._remaining_requests -= 1
         if (loads is not None and state.get("cell") and state["status"] in ("input", "computing")
@@ -350,6 +417,42 @@ class Simulation:
             received_tokens=state["received_tokens"], attempt=state.get("attempt", 0),
         ))
 
+    def kv_view(self, cell_id=None, session_id=None):
+        return self.kv.view(cell_id, session_id)
+
+    def energy_view(self):
+        """Integrated aggregate Cell power. Never infer watts from token counts."""
+        from astermind.engine.clock import TICKS_PER_SECOND
+        now = self.loop.now_s.ticks
+        result = {}
+        for key, cell in self.cells.items():
+            power = self.config.cell_power.get(key)
+            if power is None or not hasattr(cell, "active_ticks"):
+                result[key] = dict(energy_j=None, model="not_evaluated")
+                continue
+            busy = cell.active_ticks
+            started = getattr(cell, "worker_active_since", None)
+            if cell._inflight is not None:
+                started = cell._inflight[1].ticks
+            if started is not None:
+                busy += max(0, now - started)
+            busy = min(now, busy)
+            result[key] = dict(model="cell_active_idle", active_s=busy/TICKS_PER_SECOND,
+                               energy_j=(busy*power.active_w + (now-busy)*power.idle_w)/TICKS_PER_SECOND)
+        return result
+
+    def global_state(self):
+        """Scheduler snapshot at the Engine clock, with no calls to Cell processes."""
+        now = self.loop.now_s
+        net = self.host.net
+        snapshot = net.path_route_snapshot(now)
+        policy = self.network.communication_policy
+        return dict(time_ticks=str(now.ticks), kv=self.kv_view(), load=self.cell_loads(),
+                    energy=self.energy_view(),
+                    links=self.link_view() if getattr(policy, "isl", None) is not None else None,
+                    topology=dict(revision=net.revision, valid_until_s=snapshot.deadline,
+                                  links=snapshot.link_states, edges=snapshot.edges))
+
     def link_view(self):
         """Latest settled allocation, without a worker RPC or any reservation."""
         comm = self.network.communication_policy
@@ -363,7 +466,9 @@ class Simulation:
         """Read every colocated Cell without querying its native scheduler."""
         if any(not hasattr(cell, "load_view") for cell in self.cells.values()):
             raise NotImplementedError("Cell load views require colocated serving schedulers")
-        in_transit = Counter(s["cell"] for s in self.state.values() if s["status"] == "input")
+        in_transit = getattr(self, "_input_load", None)
+        if in_transit is None:
+            in_transit = Counter(s["cell"] for s in self.state.values() if s["status"] == "input")
         return {key: dict(cell.load_view(), awaiting_admission_count=in_transit[key])
                 for key, cell in self.cells.items()}
 
@@ -477,11 +582,12 @@ class Simulation:
             compute_complete_ns=nanoseconds(completion.completion_time_s),
             compute_complete_ticks=str(completion.completion_time_s.ticks))
         self._record_request("compute_complete", completion.request_id)
-        request = self.requests[completion.request_id]
         if self.request_driver and self.request_driver.deliver_on_completion:
+            request = self.requests[completion.request_id]
             self._output(CellTokenOutput(completion.cell_id, request.id, 0, completion.generated_tokens,
                                          completion.completion_time_s, True))
-        elif self.config.output_delivery == "first_then_rest" and request.output_tokens > 1:
+        elif (getattr(self.config, "output_delivery", None) == "first_then_rest"
+              and (request := self.requests[completion.request_id]).output_tokens > 1):
             self._send_output(request, CellTokenOutput(
                 completion.cell_id, request.id, 1, request.output_tokens - 1,
                 completion.completion_time_s, True,
@@ -496,7 +602,8 @@ class Simulation:
                         migration,
                         self.cells[migration.source_cell],
                         self.cells[migration.target_cell],
-                        self.history.history(migration.session_id, migration.context_id),
+                        (None if getattr(self.migrations, "directory", None) is not None else
+                         self.history.history(migration.session_id, migration.context_id)),
                         on_complete=lambda record, migration=migration: (
                             self._session_cells.update({migration.session_id: migration.target_cell}),
                             self._kv_terminal(migration.id),
@@ -555,6 +662,30 @@ class Simulation:
             elif self.config.compute_placement == "cell":
                 raise ValueError("Cell compute requires a colocated native scheduler")
 
+    def _table_measurement(self):
+        configured = [c for c in self.config.cells if getattr(c, "kernel_table_file", None)]
+        if not configured:
+            return {}
+        tables = {}
+        for cell in configured:
+            runtime = self.cells[cell.id]
+            # Request workers already send deltas in request_execution. Never
+            # report the unused parent copy as a zero-hit worker.
+            entry = {"policy": cell.kernel_table_policy}
+            entry["isl"] = "isolated" if cell.isolated_isl_table_file else "live"
+            if getattr(runtime, "cell_worker", None) is None:
+                entry["counts"] = dict(runtime.execution.kernelplan_templates.stats)
+            elif self.request_driver is not None:
+                entry["counts_source"] = "request_execution"
+            else:
+                entry["counts"] = dict((runtime.worker_stats or {}).get("offline_table", {}))
+                if cell.isolated_isl_table_file:
+                    # The batch worker produces the DAG. This process releases its transfers.
+                    entry["counts"].update({key: value for key, value in
+                        runtime.execution.kernelplan_templates.stats.items() if key.startswith("isolated_isl_")})
+            tables[cell.id] = entry
+        return {"kernel_tables": tables}
+
     def run(self, *, drain=False):
         """Drain a finite Fast workload, keeping the topology end as a hard safety limit."""
         from astermind.engine.cell_events import ARRIVAL
@@ -564,8 +695,15 @@ class Simulation:
         # any arrival can mutate a scheduler or post a paired continuation.
         from .request_driver import REPLAY, RequestDriver, select_request_paths
         paths = select_request_paths(self)
+        self.migrations.directory = self.kv
+        for cell in self.cells.values():
+            if hasattr(cell, "session_directory"):
+                cell.session_directory = self.kv
+                if self._legacy_cell_local_history and self._migration_sessions:
+                    cell.history_store.shared_sessions = self._migration_sessions
+                    cell.history_store.shared = self.history
         if not paths and self.host.cell_isl:
-            # Batch listeners, explicit KV migration and non-worker backends
+            # Batch listeners and non-worker backends
             # keep their existing timeline. Give each executor a dedicated
             # allocator there too. CellTransferExecutor retains the global one.
             from .comm.event_runtime import RuntimeCommunication
@@ -577,15 +715,13 @@ class Simulation:
                         self.host.inference_networks[key] = executor.comm = runtime
         if drain and self.config.compute_mode != "fast_mode":
             raise ValueError("drain requires a Fast workload")
-        if paths and self.share_cpu_imports and self.cell_init_workers > 1:
-            from .startup import bind_request_workers
-            bind_request_workers(self.cells, paths, self.cell_init_workers)
-        else:
-            self._bind_cell_compute(paths)
+        self._bind_cell_compute(paths)
+        if ((paths or self._graph_prompt_hints) and self.config.compute_mode == "fast_mode"
+                and not self.host._integer_keys and not self.host.controller and not self.host.now):
+            # The heap's (time, priority, sequence) order is unchanged. Batch
+            # replay with a strict table also schedules every public ISL event.
+            self.host.use_integer_keys()
         if paths:
-            if (self.config.compute_mode == "fast_mode" and not self.host._integer_keys
-                    and not self.host.controller and not self.host.now):
-                self.host.use_integer_keys()
             self.request_driver = RequestDriver(self)
             for request in self.config.requests:
                 self.request_driver.emit(Time.from_ns(request.arrival_ns), REPLAY, request.id,
@@ -610,10 +746,22 @@ class Simulation:
                     f"orbit:{at}",
                     lambda positions=positions: self.positions.update(positions),
                 )
-        if drain or (horizon_ns is None and not self.config.migrations):
-            self.host.run(stop_when=lambda: self._remaining_requests == 0 and not self.migrations._cleanup)
-        else:
-            self.host.run()
+        public_table = (self._graph_prompt_hints and not paths and not self.host.controller
+                        and self.config.compute_mode == "fast_mode"
+                        and not any(getattr(e, "_on_batch_complete", None) for e in self.executors.values()))
+        if public_table:
+            from .comm.event_runtime import RuntimeCommunication
+            # Share only fixed routes, transfer descriptors and path budgets
+            # within a physical frame. Keep both bandwidth domains and all
+            # events, including retries and equal-time arrivals.
+            for comm in (self.network.communication_policy, *self.host.inference_networks.values()):
+                if type(comm) is RuntimeCommunication and comm.fast_frame is None:
+                    comm.prepare_fast_frames(public_events=True)
+        with _table_event_allocations(public_table):
+            if drain or (horizon_ns is None and not self.config.migrations):
+                self.host.run(stop_when=lambda: self._remaining_requests == 0 and not self.migrations._cleanup)
+            else:
+                self.host.run()
         self.migrations.close()
         if any(s["status"] not in {"completed", "failed"} for s in self.state.values()):
             if horizon_ns is None:
@@ -654,14 +802,17 @@ class Simulation:
             "communication_events": self.network.communication_policy.trace,
             "communication_runtime_stats": self.network.communication_policy.stats,
             "migrations": self.migrations.records,
+            "session_kv": self.kv_view(),
+            "cell_energy": self.energy_view(),
             "network": self.network.snapshot(),
             "event_log": self.loop.events,
             "environment": self.topology.environment_report,
             "final_positions_itrs_km": self.positions,
             "measurement": {
+                **self._table_measurement(),
                 "timeline_granularity": "request" if self.request_driver else "batch",
                 "isl_scope": "cell" if self.host.cell_isl else "global",
-                "compute_mode": "fast_mode" if self.config.compute_mode == "fast_mode" else "detail_mode",
+                "compute_mode": self.config.compute_mode if self.config.compute_mode in ("fast_mode", "kernelplan_mode", "kernel_lut_mode") else "detail_mode",
                 "output_delivery": "on_completion" if self.request_driver and self.request_driver.deliver_on_completion else self.config.output_delivery,
                 "request_execution": dict(self.request_driver.counts) if self.request_driver else None,
                 "runtime_startup_wall_s": self.startup_wall_s,
@@ -676,7 +827,7 @@ class Simulation:
             "provenance": {
                 "midlayer_root": str(self.root),
                 "communication": "runtime_comm",
-                "compute_mode": "fast_mode" if self.config.compute_mode == "fast_mode" else "detail_mode",
+                "compute_mode": self.config.compute_mode if self.config.compute_mode in ("fast_mode", "kernelplan_mode", "kernel_lut_mode") else "detail_mode",
                 "requested_compute_mode": self.config.compute_mode,
                 "compute_modes": {c.id: ("midlayer" if self.config.compute_mode == "fast_mode" else
                                          c.detail_prediction_method or self.config.executor_compute_mode)
@@ -695,9 +846,9 @@ class Simulation:
         from contextlib import ExitStack
 
         with ExitStack() as cleanup:
-            if getattr(self, "_import_server", None) is not None:
-                cleanup.callback(self._import_server.close)
-                self._import_server = None
+            if getattr(self, "_inline_runtime", None) is not None:
+                cleanup.callback(self._inline_runtime.close)
+                self._inline_runtime = None
             if self._physics_lifetime is not None:
                 cleanup.callback(self._physics_lifetime.cleanup)
             if getattr(self, "physical", None) is not None and self.config.fast_orbital_route_frames is not None:

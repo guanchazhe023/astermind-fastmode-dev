@@ -1,10 +1,7 @@
 """vLLM 0.31 CPU Scheduler bridge for the existing BF16 GQA Cells."""
 from dataclasses import dataclass
 import importlib.metadata
-import multiprocessing
-import os
 from pathlib import Path
-import traceback
 from types import SimpleNamespace
 
 from src.serving.kv_cache.kv_cache_events import KVCacheEvent
@@ -198,14 +195,12 @@ class LatestControlPlane:
             raise RuntimeError("finished request was not released")
 
 
-def worker(pipe, config, requested, storage_options):
-    try:
-        os.environ.update(MIDLAYER_VLLM_SCHEDULER_WORKER="1", HF_HUB_OFFLINE="1",
-                          TRANSFORMERS_OFFLINE="1", VLLM_NO_USAGE_STATS="1")
-        from src.serving.backend.vllm_scheduler_process import (
-            _install_cpu_device_guard, _package_python_manifest, _verify_no_accelerator_access,
-        )
-        baseline_libraries = _install_cpu_device_guard()
+class LatestScheduler:
+    """Verify the installed wheel once per simulation, then own one local scheduler."""
+
+    @staticmethod
+    def _identity():
+        from src.serving.backend.vllm_scheduler_process import _package_python_manifest
         import importlib.util
         import json
         package = Path(importlib.util.find_spec("vllm").origin).parent
@@ -214,56 +209,36 @@ def worker(pipe, config, requested, storage_options):
         if importlib.metadata.version("vllm") != "0.31.0" or (count, manifest) != (
                 identity["package_python_file_count"], identity["package_python_manifest_sha256"]):
             raise RuntimeError("installed latest vLLM differs from the verified official wheel")
-        from .native_cell_storage import StorageControlPlane
-        plane = StorageControlPlane(config, requested, storage_options)
-        _verify_no_accelerator_access(baseline_libraries)
-        pipe.send(("ok", LatestRuntimeInfo("0.31.0", identity["url"], count, manifest,
-                                           capacity=plane.scheduler.orbitserve_capacity)))
-        while True:
-            name, args, kwargs = pipe.recv()
-            if name == "close":
-                pipe.send(("ok", None))
-                break
-            result = getattr(plane, name)(*args, **kwargs)
-            if name == "complete_step":
-                _verify_no_accelerator_access(baseline_libraries)
-            pipe.send(("ok", result))
-    except BaseException:
-        pipe.send(("error", traceback.format_exc()))
-    finally:
-        pipe.close()
+        return identity["url"], count, manifest
 
-
-class LatestSchedulerProcess:
     def __init__(self, config, requested, *, storage_options):
-        context = multiprocessing.get_context("spawn")
-        self.pipe, child = context.Pipe()
-        self.process = context.Process(target=worker, args=(child, config, requested, storage_options), daemon=True)
-        self.closed = False
-        self.process.start()
-        child.close()
+        from src.serving.backend.vllm_scheduler_process import inline_runtime, _verify_no_accelerator_access
+        from .native_cell_storage import StorageControlPlane
+        runtime = inline_runtime.get()
+        if runtime is None:
+            raise RuntimeError("vLLM 0.31 requires an active local simulation")
+        if runtime.latest_identity is None:
+            runtime.environment(MIDLAYER_VLLM_SCHEDULER_WORKER="1", HF_HUB_OFFLINE="1",
+                                TRANSFORMERS_OFFLINE="1", VLLM_NO_USAGE_STATS="1")
+            runtime.latest_identity = self._identity()
+        self.baseline = runtime.guard("0.31")
+        self.plane = StorageControlPlane(config, requested, storage_options)
         try:
-            # CPU-only vLLM imports and integrity validation can exceed an RPC
-            # deadline on a cold WSL filesystem. Preserve the dynamic-link
-            # platform's separate startup budget; ordinary RPCs retain 60 s.
-            self.runtime_info = self.receive(timeout=180)
+            _verify_no_accelerator_access(self.baseline)
+            self.runtime_info = LatestRuntimeInfo("0.31.0", *runtime.latest_identity,
+                                                  capacity=self.plane.scheduler.orbitserve_capacity)
         except BaseException:
             self.close()
             raise
 
-    def receive(self, timeout=60):
-        if not self.pipe.poll(timeout):
-            raise TimeoutError(f"latest Scheduler worker exceeded {timeout} seconds")
-        status, value = self.pipe.recv()
-        if status != "ok":
-            raise RuntimeError(value)
-        return value
-
     def rpc(self, name, *args, **kwargs):
-        if self.closed:
+        if self.plane is None:
             raise RuntimeError("closed latest Scheduler")
-        self.pipe.send((name, args, kwargs))
-        return self.receive()
+        result = getattr(self.plane, name)(*args, **kwargs)
+        if name == "complete_step":
+            from src.serving.backend.vllm_scheduler_process import _verify_no_accelerator_access
+            _verify_no_accelerator_access(self.baseline)
+        return result
 
     def add_request(self, request):
         return self.rpc("add_request", request)
@@ -281,18 +256,6 @@ class LatestSchedulerProcess:
         return self.rpc("has_work")
 
     def close(self):
-        if self.closed:
-            return
-        self.closed = True
-        if self.process.is_alive():
-            try:
-                self.pipe.send(("close", (), {}))
-                if self.pipe.poll(5):
-                    self.pipe.recv()
-            except (BrokenPipeError, EOFError, OSError):
-                pass
-        self.process.join(5)
-        if self.process.is_alive():
-            self.process.terminate()
-            self.process.join(5)
-        self.pipe.close()
+        if self.plane is not None:
+            plane, self.plane = self.plane, None
+            plane.close()

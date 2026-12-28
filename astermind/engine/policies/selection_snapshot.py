@@ -17,6 +17,7 @@ class SelectionSnapshots:
     def __init__(self, engine):
         started = perf_counter()
         self.network = engine.network
+        self.ordinary = engine.config.cell_selection in ("least_loaded", "nearest")
         net = engine.host.net
         self.version = self.network.communication_policy.network.state_version()
         self.cells = engine.config.cells
@@ -67,10 +68,10 @@ class SelectionSnapshots:
             source = a
             pairs.append((cell, (a, b, "min_hops", None, frozenset())))
         tree = satellite_hop_tree(net, snapshot, source)
-        first = net.position(source, at) if any(k[1] in tree for _, k in pairs) else None
+        first = net.position(source, at) if not self.ordinary and any(k[1] in tree for _, k in pairs) else None
         rows = []
         for cell, key in pairs:
-            last = net.position(key[1], at) if key[1] in tree else None
+            last = net.position(key[1], at) if first is not None and key[1] in tree else None
             distance = dist(first, last) if first is not None and last is not None else None
             rows.append((cell.id, cell.max_model_len, key, distance))
         return tree, rows
@@ -117,11 +118,15 @@ class SelectionSnapshots:
         tokens = request.input_tokens + request.output_tokens
         if tokens > self.max_length:
             return None
+        if self.ordinary and (not hasattr(engine, "_assigned_load")
+                              or request.session_id in engine._session_cells):
+            return None
         data = self._table(request.user_device, now)
         if data is None:
             return None
         cache, tree, rows = data
-        loads = getattr(engine, "_case_study_load", None)
+        loads = (engine._assigned_load if self.ordinary
+                 else getattr(engine, "_case_study_load", None))
         best = None
         count = inserts = 0
         for cell_id, limit, key, distance in rows:
@@ -135,15 +140,35 @@ class SelectionSnapshots:
                 route = route_from_tree(tree, key[1])
                 cache.remember(key, route)
                 inserts += 1
-            if route is None:
-                continue
-            score = (loads[cell_id] if loads is not None else 0,
-                     route.distance_km if distance is None else distance, cell_id)
+            if self.ordinary:
+                # Ordinary policies use the selected path's exact distance,
+                # including retained paths. Per-turn policies use geometry.
+                if route is None:
+                    scenario = engine.topology.scenario
+                    if scenario.link_policy is None and not scenario.dynamic_external:
+                        continue
+                    try:
+                        self.network.candidate_path(request.user_device,
+                                                    engine._cell_configs[cell_id].ingress_device)
+                    except ValueError:
+                        continue
+                    length = float("inf")
+                else:
+                    length = route.distance_km
+                load = loads[cell_id]
+                score = ((load, length, cell_id) if engine.config.cell_selection == "least_loaded"
+                         else (length, load, cell_id))
+            else:
+                if route is None:
+                    continue
+                score = (loads[cell_id] if loads is not None else 0,
+                         route.distance_km if distance is None else distance, cell_id)
             if best is None or score < best:
                 best = score
         self.stats["requests"] += 1
         self.stats["candidates"] += count
         self.stats["route_inserts"] += inserts
         if best is None:
-            raise NoReachableCell(f"No reachable Cell for {request.id}")
+            error = RuntimeError if self.ordinary else NoReachableCell
+            raise error(f"No reachable Cell for {request.id}")
         return engine._cell_configs[best[-1]]

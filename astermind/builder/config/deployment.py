@@ -74,6 +74,11 @@ class ServingCell(Contract):
     fast_kv_pool_blocks: Annotated[int, Field(strict=True, ge=2)] | None = None
     fast_link_contention: StrictBool = False
     detail_prediction_method: Literal["midlayer", "roofline"] | None = None
+    # Per deployment. A table enables three structural slots and disables online learning.
+    kernel_table_file: Annotated[str, Field(min_length=1)] | None = None
+    kernel_table_policy: Literal["strict", "detail", "family"] = "strict"
+    # Explicit independent operators. Omit to keep live ISL competition.
+    isolated_isl_table_file: Annotated[str, Field(min_length=1)] | None = None
 
     @model_validator(mode="before")
     @classmethod

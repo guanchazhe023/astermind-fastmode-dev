@@ -1,7 +1,7 @@
 """Optional native backend for per-Cell binary dependency instructions."""
 from array import array
 from ctypes import (CDLL, POINTER, c_char_p, c_double, c_int32, c_int64, c_size_t,
-                    c_uint32, c_void_p, create_string_buffer)
+                    c_uint32, c_void_p, cast, create_string_buffer)
 from functools import lru_cache
 from pathlib import Path
 
@@ -53,6 +53,122 @@ def token_blocks(label, first, width, count, parent):
         data = buffer.raw
         return [data[i:i+32] for i in range(0, len(data), 32)]
     return None
+
+
+@lru_cache(maxsize=1)
+def _routing_backend():
+    """Optional standard EVP context copy, using the same SHA-256 algorithm."""
+    try:
+        lib = _crypto_library()
+        sample = CDLL(str(LIBRARY)).astermind_routing_v2
+        names = ("EVP_MD_CTX_new", "EVP_MD_CTX_free", "EVP_sha256", "EVP_DigestInit_ex",
+                 "EVP_DigestUpdate", "EVP_MD_CTX_copy_ex", "EVP_DigestFinal_ex")
+        ops = (c_void_p * len(names))(*(cast(getattr(lib, name), c_void_p) for name in names))
+    except (AttributeError, OSError):
+        return None
+    sample.argtypes = (c_char_p, c_size_t, c_uint32, c_uint32, c_uint32,
+                       POINTER(c_uint32), c_size_t, c_void_p)
+    sample.restype = c_int32
+    return sample, ops, lib
+
+
+@lru_cache(maxsize=1)
+def _active_groups():
+    try:
+        sample = CDLL(str(LIBRARY)).astermind_active_groups_v1
+    except (AttributeError, OSError):
+        return None
+    sample.argtypes = (c_char_p, c_size_t, POINTER(c_uint32), c_size_t,
+                       c_uint32, c_uint32, POINTER(c_uint32), c_void_p)
+    sample.restype = c_int32
+    return sample
+
+
+def group_sampler(width, token_counts, experts, topk):
+    """Bind an immutable group layout. All step-specific labels remain inputs."""
+    groups = len(token_counts)
+    if (type(width) is not int or not 0 < width <= 1024 or not 1 < groups <= 256
+            or type(experts) is not int or type(topk) is not int or not 0 < topk <= experts <= 4096
+            or any(type(n) is not int or not 0 < n <= 2**24 for n in token_counts)):
+        return None
+    backend = _routing_backend()
+    sample = _active_groups()
+    if not backend or not sample:
+        return None
+    vector = c_uint32 * groups
+    tokens = vector(*token_counts)
+
+    def active(labels):
+        if type(labels) is not bytes or len(labels) != width * groups:
+            return None
+        result = vector()
+        if sample(labels, len(labels), tokens, groups, experts, topk, result, backend[1]):
+            return result[:]
+        return None
+    return active
+
+
+@lru_cache(maxsize=1)
+def _uniform_router():
+    try:
+        sample = CDLL(str(LIBRARY)).astermind_uniform_counts_v1
+        digest = _crypto_library().SHA256
+    except (AttributeError, ImportError, OSError):
+        return None
+    sample.argtypes = (c_char_p, c_size_t, c_uint32, c_uint32, c_uint32,
+                       POINTER(c_uint32), c_size_t, c_void_p)
+    sample.restype = c_int32
+    return sample, digest
+
+
+def uniform_counts(prefix, tokens, experts, topk):
+    """Exact histogram for a validated uniform stream, or Python fallback."""
+    if (type(prefix) is not bytes or len(prefix) > 1024 or
+            not 0 <= tokens <= 2**24 or not 0 < topk <= experts <= 4096):
+        return None
+    result = array("I", [0]) * experts
+    if result.itemsize != 4:
+        return None
+    data = (c_uint32 * experts).from_buffer(result)
+    backend = _routing_backend()
+    if backend and backend[0](prefix, len(prefix), tokens, experts, topk, data, experts, backend[1]):
+        return tuple(result)
+    native = _uniform_router()
+    if not native:
+        return None
+    sample, digest = native
+    if sample(prefix, len(prefix), tokens, experts, topk, data, experts, digest):
+        return tuple(result)
+    return None
+
+
+@lru_cache(maxsize=1)
+def _active_router():
+    try:
+        sample = CDLL(str(LIBRARY)).astermind_uniform_active_v1
+        digest = _crypto_library().SHA256
+    except (AttributeError, ImportError, OSError):
+        return None
+    sample.argtypes = c_char_p, c_size_t, c_uint32, c_uint32, c_uint32, c_void_p
+    sample.restype = c_int32
+    return sample, digest
+
+
+def uniform_active(prefix, tokens, experts, topk):
+    """Exact active-expert count; no assumption that every expert is used."""
+    if (type(prefix) is not bytes or len(prefix) > 1024
+            or not 0 < tokens <= 2**24 or not 0 < topk <= experts <= 4096):
+        return None
+    backend = _routing_backend()
+    if backend:
+        active = backend[0](prefix, len(prefix), tokens, experts, topk, None, experts, backend[1])
+        if active:
+            return active
+    native = _active_router()
+    if not native:
+        return None
+    sample, digest = native
+    return sample(prefix, len(prefix), tokens, experts, topk, digest) or None
 
 
 @lru_cache(maxsize=1)

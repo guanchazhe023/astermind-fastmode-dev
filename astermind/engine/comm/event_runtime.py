@@ -61,9 +61,9 @@ class RuntimeCommunication(CommunicationRouting):
             self.stats['idle_network_notifications'] = 0
             self.fast_lane_templates = {}
 
-    def prepare_fast_frames(self):
+    def prepare_fast_frames(self, *, public_events=False):
         from .fast_frame import FastFrame
-        self.fast_frame = FastFrame()
+        self.fast_frame = FastFrame(public_events=public_events)
         if self.isl is not None:
             self.isl.prepare_path = self.fast_frame.path
 

@@ -1,5 +1,6 @@
 from .k3_tp_contract import allowed_node as _k3_tp_allowed_node
 from .k3_ep_contract import allowed_node as _k3_ep_allowed_node
+from .plan_templates import active_slot
 """Explicit WorkloadNode-to-KernelSpec lowering rules."""
 
 import dataclasses
@@ -12209,6 +12210,11 @@ def lower_workload(
             for call_id in call_ids):
         raise AssertionError(
             "each logical source node must map to its lowered KernelCall")
+    slot = active_slot.get()
+    if slot is not None and not graph.block_repeats:
+        return slot.lower(calls)
+    if slot is not None:
+        slot.stats[slot.name + "_repeat_fallbacks"] += 1
     materialized_plan = KernelPlan(calls)
     topological_calls = materialized_plan.topological_order()
     block_repeats = []

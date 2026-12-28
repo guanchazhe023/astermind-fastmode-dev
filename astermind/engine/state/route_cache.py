@@ -34,6 +34,8 @@ class PathRouteCache:
         self.edges = {}
         self.link_states = {}
         self.directional_attributes = {}
+        self.fixed_rows = {}
+        self.fixed_projections = {}
         self.boundaries = self.geometry_times = ()
         self.snapshot_wall_s = self.search_wall_s = 0.
 
@@ -53,6 +55,8 @@ class PathRouteCache:
             return
         started = perf_counter()
         if marker != self.marker:
+            self.fixed_rows = {}
+            self.fixed_projections = {}
             # Construct the supply-boundary index once per graph version.
             times = set(net.environment_times)
             times.update(t for rows in net.link_times.values() for t in rows)
@@ -80,8 +84,23 @@ class PathRouteCache:
             return
         adjacency, edges, states, directions = {}, {}, {}, {}
         allows = getattr(net, 'allows_hop', lambda a, b: True)
+        fixed = getattr(net, "fixed_device_links", ())
+        if fixed and (net.active_faults or net.disabled_device_links or net.failed_device_links
+                      or (net.physical is not None and net.physical.active_faults)):
+            fixed = ()
+            self.fixed_rows = {}
+            self.fixed_projections = {}
         for edge in net.edges:
-            row = net.link_at(edge['link_id'], time_s)
+            link = edge["link_id"]
+            template = self.fixed_rows.get(link) if fixed else None
+            if template is not None:
+                states[link], attrs, hops = template
+                directions.update(attrs)
+                for item in hops:
+                    edges[item.key] = item
+                    adjacency.setdefault(item.source, []).append(item)
+                continue
+            row = net.link_at(link, time_s)
             states[edge['link_id']] = row
             if row['state'] != 'UP':
                 continue
@@ -100,6 +119,10 @@ class PathRouteCache:
                 item = RoutingEdge(edge['link_id'], source, target, distance)
                 edges[item.key] = item
                 adjacency.setdefault(source, []).append(item)
+            if link in fixed:
+                keys = (link, a, b), (link, b, a)
+                self.fixed_rows[link] = (row, {k: directions[k] for k in keys if k in directions},
+                                         tuple(edges[k] for k in keys if k in edges))
         adjacency = MappingProxyType({node: tuple(sorted(rows, key=lambda e: (e.target, e.link_id)))
                                            for node, rows in adjacency.items()})
         self._install(marker, time_s, deadline, period, adjacency, edges, states, directions, started)

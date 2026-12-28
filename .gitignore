@@ -33,6 +33,11 @@ __pycache__/
 !/doc/
 /doc/*
 !/doc/AsterMind-V1-Tech-Report.pdf
+!/doc/detail-acceleration.md
+!/doc/offline-kernel-tables.md
+!/doc/fast-runtime-plan.md
+!/doc/fast-decode-validation.md
+!/doc/engine-kv-decode-table.md
 /viz/homepage/dist/assets/AsterMind-V1-Tech-Report.pdf
 /[Dd][Oo][Cc][Ss]/
 /[Tt][Ee][Mm][Pp]/
@@ -87,8 +92,12 @@ node_modules/
 
 # Merge_ML_Version source adapters: retain their generated artifacts locally.
 /astermind/build/
+/astermind/engine/build/
 /astermind/runs/
 /astermind/engine/compute/upstream/build/
+# Generated Kernel / graph tables are local to a deployment.
+/tables/
+/viz/.runtime/
 *.so
 *.dll
 *.pdb

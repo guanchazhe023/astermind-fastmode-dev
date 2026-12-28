@@ -21,6 +21,8 @@ class TargetNetworkFrames:
         # Forecast views may share one read-only supply graph. Never share
         # time, the selected-path LRU, or the host attached to a router.
         self._forecast = []
+        self._fixed_source = None
+        self._fixed_directions = None
 
     def state_version(self):
         """Identity of the observed graph; faults replace it even at one tick.
@@ -83,10 +85,16 @@ class TargetNetworkFrames:
     @staticmethod
     def _project(edges, net, topology, snapshot, factors, pools):
         established = []
+        fixed = getattr(snapshot, "fixed_rows", None)
         for edge in edges:
-            state = snapshot.link_states[edge['link_id']]
+            link = edge["link_id"]
+            if fixed and link in snapshot.fixed_projections:
+                established.extend(snapshot.fixed_projections[link])
+                continue
+            state = snapshot.link_states[link]
             if state['state'] != 'UP':
                 continue
+            offset = len(established)
             a, b = edge['endpoint_a'], edge['endpoint_b']
             for source, target in ((a, b), (b, a)):
                 metadata = net.metadata(edge, source, target)
@@ -110,6 +118,10 @@ class TargetNetworkFrames:
                     shared_capacity_pools=tuple(dict.fromkeys(shared)),
                     attributes={**attrs, 'bidirectional': False,
                         'target_native_direction': (source, target)}))
+            if fixed and link in fixed:
+                # No policy factor, physical endpoint pool or contact window
+                # can affect the strictly local, fixed directions above.
+                snapshot.fixed_projections[link] = tuple(established[offset:])
         return tuple(established)
 
     def _frame(self, snapshot, nodes, pools, graph, expand):
@@ -152,7 +164,25 @@ class TargetNetworkFrames:
                 else:
                     bound._capacity_views = None
                 return bound
-        router = TargetRoutes(self.network, frame)
+        # A route snapshot replaces this bank on graph changes and faults.
+        # Only fixed intra-device directions keep object identity across frames.
+        cache = getattr(self.host.net, "_path_route_cache", None)
+        fixed = getattr(cache, "fixed_projections", None)
+        if fixed is not self._fixed_source:
+            self._fixed_source = fixed
+            self._fixed_directions = None
+        router = TargetRoutes(self.network, frame, fixed_directions=self._fixed_directions)
+        if fixed and self._fixed_directions is None and frame.expand is None:
+            self._fixed_directions = {}
+            for link in frame.established_topology_graph:
+                if not any(link is candidate for candidate in fixed.get(link.link_id, ())):
+                    continue
+                key = link.link_id, link.source_node_id, link.target_node_id
+                template = router.edges[key].copy()
+                template["attributes"] = template["attributes"].copy()
+                # The target router always derives these for the current view.
+                template.pop("shared_pool_coefficients", None)
+                self._fixed_directions[id(link)] = link, key, template
         # Multiple Cells can look across the same physical boundary. Only
         # share the immutable starting graph for this exact supply object.
         # Each forecast still forks the real path table and runs selection.
@@ -176,8 +206,8 @@ class TargetNetworkFrames:
 
 
 class TargetRoutes(FrameRoutes):
-    def __init__(self, network, frame):
-        super().__init__(frame)
+    def __init__(self, network, frame, *, fixed_directions=None):
+        super().__init__(frame, fixed_directions=fixed_directions)
         self.network = network
         self._capacity_views = WeakValueDictionary() if getattr(frame, "expand", None) is not None else None
         self.routing_policy = network.host.spec.routing_policy
@@ -230,6 +260,10 @@ class TargetRoutes(FrameRoutes):
         if type(size) is not int or size < 0:
             raise ValueError('payload must be nonnegative integer bytes')
         selected = self._select_route(source, target)
+        return self.project_selected(selected, size, first_hop=first_hop)
+
+    def project_selected(self, selected, size, *, first_hop=None):
+        """Map a selected logical path to the live physical graph."""
         topology = self.network.topology
         path = tuple(topology.physical_path(selected.nodes))
         if first_hop is not None and (len(path) < 2 or path[1] != first_hop):

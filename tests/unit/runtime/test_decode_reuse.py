@@ -217,6 +217,25 @@ class DecodeReuseTests(TestCase):
         self.assertFalse(self.advance(prompt("f")))
         self.assertEqual(self.stats["prefill_reuse_fences"], 1)
 
+    def test_prompt_bands_keep_boundaries_and_do_not_drift(self):
+        self.cache = BatchReuse(128, None, self.stats, prefill=True)
+        self.assertFalse(self.advance(prompt("a", q=2040, kv=8193)))
+        self.assertTrue(self.advance(prompt("b", q=2047, kv=8240)))
+        self.assertFalse(self.advance(prompt("c", q=2047, kv=8256)))
+        self.assertFalse(self.advance(prompt("d", q=2048, kv=8193)))
+        self.assertFalse(self.advance(prompt("e", q=2049, kv=8193)))
+        self.assertFalse(self.advance(prompt("f", q=2041, kv=8192)))
+        self.assertFalse(self.advance(prompt("g", q=2041, kv=0)))
+
+    def test_mixed_keeps_multiple_decode_contexts(self):
+        self.cache = BatchReuse(128, None, self.stats, prefill=True)
+        self.assertFalse(self.advance(prompt("a", q=2040, decode=(8192,))))
+        self.assertFalse(self.advance(prompt("b", q=2040, decode=(300,))))
+        self.assertTrue(self.advance(prompt("c", q=2044, decode=(8256,))))
+        self.assertTrue(self.advance(prompt("d", q=2044, decode=(310,))))
+        self.assertFalse(self.advance(prompt("e", q=2044, decode=(8257,))))
+        self.assertFalse(self.advance(prompt("f", q=2044, decode=(310,), emit=1)))
+
     def test_prompt_cache_is_bounded_and_refreshes(self):
         self.cache = BatchReuse(0, None, self.stats, prefill=True)
         for k in range(70):

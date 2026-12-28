@@ -19,23 +19,16 @@ def step(index, *, phase="decode", history=9, count=1):
 
 
 class CellComputeTests(TestCase):
-    def test_grant_is_sent_once_and_uses_long_timeout(self):
+    def test_local_grant_runs_once_without_a_pipe(self):
         from collections import Counter
         worker = object.__new__(rpc.VLLM030SchedulerProcess)
         worker._closed = False
-        worker._process = Mock()
-        worker._connection = Mock()
+        worker._local_command = Mock(return_value={"counts": {"batches": 11}})
         worker.cell_messages = Counter()
-        worker._receive = Mock(return_value=("ok", {"counts":{"batches":11}}))
         args = (3, 7, [], [], {})
-        worker.submit_advance(*args)
-        worker._receive.assert_not_called()
-        with self.assertRaisesRegex(RuntimeError, "another Cell"):
-            worker.submit_advance(*args)
         worker.advance_requests(*args)
-        worker._connection.send.assert_called_once_with(("advance_requests", *args))
-        worker._receive.assert_called_once_with(rpc._PRODUCTION_TRACE_COMMAND_TIMEOUT_S)
-        self.assertEqual(worker.cell_messages, {"advance_requests":1})
+        worker._local_command.assert_called_once_with(("advance_requests", *args))
+        self.assertEqual(worker.cell_messages, {"advance_requests": 1})
         self.assertEqual(worker.cell_batches, 11)
 
     def test_request_and_pp_share_one_live_optical_link(self):

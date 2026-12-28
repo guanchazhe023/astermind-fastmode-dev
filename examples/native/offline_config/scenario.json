@@ -216,7 +216,7 @@
       }
     ]
   },
-  "compute_mode": "midlayer",
+  "compute_mode": "detail_mode",
   "communication": {
     "intra_mode": "surrogate",
     "retry_limit": 8,

@@ -8159,10 +8159,10 @@ class FusedMoEPredictor(KernelPredictor):
         from src.kernel.memory_fused_moe import has_fused_moe_source, fused_moe_source_work
         from src.kernel.memory_fused_moe import has_native_grouped_moe_analytical_work
         from src.kernel.memory_fused_moe_fp8 import has_fp8_fused_moe_source, fp8_fused_source_demands
-        from src.kernel.memory_routed_moe import has_routed_moe_source, routed_moe_source_demands
+        from src.kernel.memory_routed_moe import has_routed_moe_source
         if has_routed_moe_source(kernel,hardware):
-            from src.kernel.memory_access_builder import fused_moe_memory_access_program
-            work = routed_moe_source_demands(fused_moe_memory_access_program(kernel,hardware),expected_kernel=kernel,expected_hardware=hardware)
+            from src.kernel.memory_access_builder import routed_moe_prediction_work
+            work = routed_moe_prediction_work(kernel, hardware)
             with fused_moe_source_work(kernel,work):
                 return self._resource_input(kernel,hardware)
         if has_fp8_fused_moe_source(kernel):

@@ -46,18 +46,20 @@ has no native Git commit (`null`); its source/config tree SHA and snapshot manif
 SHA identify it honestly. No missing predictor or Scheduler is replaced by a stub.
 
 The upstream Scheduler selectors are `auto`, `vllm_0_11`, `vllm_0_30`, `vllm_0_31`.
-The two shipped CPU lockfiles and vLLM identities are in
-`engine/compute/scheduler_runtime/`; they are Scheduler test environments, not a
-complete GPU/HTTP serving dependency stack. Native 0.30 requires the exact source
-checkout and `ORBITServe_VLLM030_SOURCE` / `ORBITServe_VLLM030_PYTHON`. Version 0.11
-and 0.31 workers inherit their launching Python environment by default. Set
-`ORBITServe_VLLM011_PYTHON` to the Python executable of the locked 0.11 environment
-to run 0.11 worker pools alongside 0.31 Cells in the same scene.
+The CPU lockfiles and vLLM identities in `engine/compute/scheduler_runtime/`
+describe the Scheduler test environments. All Cells in one interpreter must use
+the same vLLM version. For 0.30, set `ORBITServe_VLLM030_SOURCE` to the pinned
+checkout and launch AsterMind with the interpreter specified by
+`ORBITServe_VLLM030_PYTHON`. Run scenes requiring other versions in their
+respective Python environments.
 
 ## Configuration
 
-- Global `compute_mode`: `midlayer` or `roofline`. Both use the source operator
-  graph; only local kernel prediction changes. There is no per-Cell override.
+- Choose `detail_mode` or `fast_mode` for the global `compute_mode`. In Detail,
+  `detail_prediction_method` selects Midlayer or Roofline kernel pricing.
+  In Fast, a Cell may load a [deployment-specific Kernel table](../doc/offline-kernel-tables.md).
+  Cells without a table keep the existing Fast path. Saved configurations
+  retain their original dispatch rules, including when the mode is omitted.
 - Cell model/hardware paths and `hardware_id` must agree with source profiles.
   Old A800 profiles may lack new service parameters; unsupported predictions fail
   explicitly instead of substituting a formula.

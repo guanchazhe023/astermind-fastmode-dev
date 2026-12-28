@@ -48,6 +48,7 @@ def select_cell(self, request):
         order = tuple(metric for metric in (policy.primary, policy.secondary) if metric)
     context = None
     case_study = case_study_policy(policy)
+    assigned_by_cell = getattr(self, "_assigned_load", None)
     for c in self.config.cells:
         if request.cell is not None and request.cell != c.id:
             continue
@@ -84,6 +85,7 @@ def select_cell(self, request):
             path = {"routing_distance_km": float("inf"), "estimated_transfer_ns": float("inf")}
         assigned = (
             self._case_study_load[c.id] if case_study else
+            assigned_by_cell[c.id] if assigned_by_cell is not None else
             sum(s.get("cell") == c.id and s["status"] in ("input", "computing")
                 for s in self.state.values())
         ) if "load" in order else 0

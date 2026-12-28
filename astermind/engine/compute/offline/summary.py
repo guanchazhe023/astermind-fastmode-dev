@@ -85,7 +85,7 @@ class FastSummary:
                 raise ValueError("Offline trace options require an empty native TickTrace")
         orbital = (getattr(policy, "static_timing", False)
                    and getattr(policy, "request_routes", None) is not None)
-        # Native export/import listeners need every real batch boundary.
+        # Preserve a causal admission gate for transfers between sessions.
         migration = bool(simulation.config.migrations)
         summary = cls(simulation, compact_network=bool(orbital and not keep_hops),
                       compact_history=not migration, pair_steps=not migration, overlap_cells=not migration)

@@ -213,6 +213,38 @@ class CellSelectionTests(unittest.TestCase):
                                   output_tokens=1, input_bytes=100, user_device='user')
         return runtime, request, lambda: select_cell(runtime, request).id
 
+    def test_fast_reservations_match_scan_through_reassignment_and_failure(self):
+        from collections import Counter
+        from astermind.engine.clock import Time
+        from astermind.engine.simulation import Simulation
+        for policy in ("least_loaded", "nearest", "estimated_arrival"):
+            runtime, req, choose = self.runtime(policy)
+            runtime.loop = SimpleNamespace(now_s=Time(), current_event=None)
+            runtime.state = {k:dict(status="pending",received_tokens=0) for k in ("a","b","c")}
+            runtime.request_state_events = []
+            runtime._remaining_requests = len(runtime.state)
+            runtime._assigned_load = Counter()
+            runtime._input_load = Counter()
+            runtime._case_study_load = Counter()
+            for rid, changes in (
+                ("a",dict(status="input",cell="near")), ("b",dict(status="input",cell="far")),
+                ("a",dict(status="computing")), ("c",dict(status="input",cell="near")),
+                ("b",dict(cell="near")), ("c",dict(status="failed")),
+                ("a",dict(compute_complete_ns=15)), ("b",dict(status="computing")),
+                ("b",dict(status="returning")), ("a",dict(status="completed")),
+                ("b",dict(status="completed"))):
+                Simulation._update_request(runtime, rid, "test", **changes)
+                active = [v for v in runtime.state.values() if v["status"] in ("input","computing")]
+                self.assertEqual(runtime._assigned_load, Counter(v["cell"] for v in active))
+                self.assertEqual(runtime._input_load, Counter(v["cell"] for v in active if v["status"]=="input"))
+                self.assertEqual(runtime._case_study_load, Counter(v["cell"] for v in active
+                                                                   if "compute_complete_ns" not in v))
+                selected = choose()
+                saved = runtime._assigned_load
+                del runtime._assigned_load
+                self.assertEqual(selected, choose())
+                runtime._assigned_load = saved
+
     def test_default_load_then_distance_never_estimates(self):
         runtime, request, choose = self.runtime()
         self.assertEqual(choose(), 'near')

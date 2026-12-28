@@ -19,7 +19,7 @@ AsterMind is an extensible system-level simulator for space computing. It evalua
 
 Developers can configure workloads and constellation scenarios to compare link establishment, routing, scheduling, and model deployment strategies under orbital operating constraints. This supports end-to-end performance evaluation and helps identify what limits serving performance.
 
-In request mode, `fast_mode` reuses compatible operator graphs and identical kernel predictions. Changed input shapes use native Midlayer timing. See the [execution guide in Chinese](doc/detail-acceleration.md) and the [offline runner](scripts/run_fast_offline.py).
+Set the scenario's `compute_mode` to `detail_mode` for per-batch reference simulation or `fast_mode` for accelerated replay. To use the Kernel tables in Fast, set each participating Cell's `kernel_table_file` and `kernel_table_policy` to the matching file and `family`. Cells without a table keep their existing Fast implementation. See the [execution guide](doc/detail-acceleration.md), [table builder guide](doc/offline-kernel-tables.md) and [offline runner](scripts/run_fast_offline.py).
 
 <p align="center">
   <picture>
@@ -57,8 +57,8 @@ The Apple Silicon installer is in preparation, with macOS 13 or later as the com
 **Prerequisites.** x86-64 Linux with glibc 2.39 or newer, Git, a C/C++ toolchain, and `libnuma.so.1`. Python 3.12 is required.
 
 ```bash
-git clone https://github.com/GUANYU-Tech/AsterMind.git
-cd AsterMind
+git clone --branch jiateng https://github.com/guanchazhe023/astermind-fastmode-dev.git
+cd astermind-fastmode-dev
 
 bash scripts/install-ubuntu-deps.sh
 python3.12 -m venv .venv

@@ -21,7 +21,7 @@ class CommunicationRouting:
 
 class FrameRoutes:
 
-    def __init__(self,frame):
+    def __init__(self,frame,*,fixed_directions=None):
         self.frame=frame
         self.routing_policy="min_hops"
         self.ground_owners={v.satellite_id for v in frame.node_states.values() if v.role=="ground"}
@@ -30,6 +30,18 @@ class FrameRoutes:
         self.adj={n:[] for n in frame.node_states}
         self.edges={}
         for link in frame.established_topology_graph:
+            if fixed_directions:
+                prepared = fixed_directions.get(id(link))
+                if prepared is not None and prepared[0] is link:
+                    # Reindex in live order. Non-static links may have appeared
+                    # or disappeared ahead of this direction since compilation.
+                    _, key, template = prepared
+                    row = template.copy()
+                    row["index"] = len(self.edges)
+                    row["attributes"] = template["attributes"].copy()
+                    self.edges[key] = row
+                    self.adj[key[1]].append(key)
+                    continue
             a,b=link.source_node_id,link.target_node_id
             if any(k in link.attributes for k in ("reverse_bandwidth_bps","reverse_bandwidth_gbps","reverse_latency_ns","reverse_propagation_delay_s")):
                 raise ValueError(f"{link.link_id}: asymmetric parameters require a directional Frame contract")

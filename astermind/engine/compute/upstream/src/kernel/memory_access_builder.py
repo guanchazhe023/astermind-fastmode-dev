@@ -3996,6 +3996,30 @@ def moe_alignment_prediction_work(kernel,hardware,bindings=None):
     return _source_prediction_work(kernel,hardware,actual,regular_alignment_prediction_work)
 
 
+_ROUTED_MOE_PROJECTION = ContextVar("routed_moe_projection", default=False)
+
+
+@contextmanager
+def routed_moe_projection_scope():
+    """Opt in for one Fast plan only. Never replace the public program builder."""
+    token = _ROUTED_MOE_PROJECTION.set(True)
+    try:
+        yield
+    finally:
+        _ROUTED_MOE_PROJECTION.reset(token)
+
+
+def routed_moe_prediction_work(kernel, hardware):
+    from src.kernel.memory_routed_moe import implicit_routed_moe_demands, routed_moe_source_demands
+    if _ROUTED_MOE_PROJECTION.get():
+        bindings, _ = _prediction_bindings(kernel, None)
+        if bindings is None:
+            return implicit_routed_moe_demands(kernel, hardware)
+    # Real caller bindings must still pass alias, readiness and storage checks.
+    return routed_moe_source_demands(fused_moe_memory_access_program(kernel, hardware),
+        expected_kernel=kernel, expected_hardware=hardware)
+
+
 def fused_moe_prediction_work(kernel,hardware,bindings=None):
     """Native grouped projection's directly evaluated analytical demand."""
     from src.kernel.memory_fused_moe import native_grouped_moe_prediction_work

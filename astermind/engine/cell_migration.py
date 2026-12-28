@@ -5,7 +5,8 @@ from astermind.engine.clock import stamp
 
 
 class NetworkKVMigration:
-    def __init__(self, loop, executor, endpoints):
+    def __init__(self, loop, executor, endpoints, directory=None):
+        self.directory = directory
         self.loop, self.executor, self.endpoints = loop, executor, endpoints
         self.records = {}
         self._cleanup = {}
@@ -47,15 +48,23 @@ class NetworkKVMigration:
         }
         stamp(record)
         self.records[spec.id] = record
-        source.pause_for_migration(spec.id)
-        try:
-            target.pause_for_migration(spec.id)
-        except BaseException:
-            source.resume_after_migration(spec.id)
-            raise
+        directory = self.directory
+        if directory is None:
+            source.pause_for_migration(spec.id)
+            try:
+                target.pause_for_migration(spec.id)
+            except BaseException:
+                source.resume_after_migration(spec.id)
+                raise
+        else:
+            record.update(session_id=spec.session_id, context_id=spec.context_id, mode=spec.mode,
+                          owner="engine", state="reserving")
 
         def release():
             self._cleanup.pop(spec.id, None)
+            if directory is not None:
+                directory.cancel(spec.id)
+                return
             if begin_if_idle in self.executor.boundary_listeners:
                 self.executor.boundary_listeners.remove(begin_if_idle)
             try:
@@ -107,24 +116,29 @@ class NetworkKVMigration:
 
         def begin_if_idle():
             nonlocal exported, reserved, pending, partitions
-            if source._inflight is not None or target._inflight is not None:
-                return
-            self.executor.boundary_listeners.remove(begin_if_idle)
+            if directory is None:
+                if source._inflight is not None or target._inflight is not None:
+                    return
+                self.executor.boundary_listeners.remove(begin_if_idle)
             try:
-                payload = source.storage_rpc(
-                    "export_prefix", spec.id, history, spec.mode
-                )
-                exported = True
-                imported = target.storage_rpc("reserve_import", spec.id, payload)
-                if not imported["accepted"]:
-                    source.storage_rpc("release_export", spec.id, False)
-                    record.update(state="capacity_blocked", reason=imported["reason"])
+                if directory is not None:
+                    size = directory.reserve(spec, target)
+                    reason = "target_capacity_temporarily_unavailable"
+                else:
+                    payload = source.storage_rpc("export_prefix", spec.id, history, spec.mode)
+                    exported = True
+                    imported = target.storage_rpc("reserve_import", spec.id, payload)
+                    size = imported["bytes"] if imported["accepted"] else None
+                    reason = imported.get("reason")
+                if size is None:
+                    if exported:
+                        source.storage_rpc("release_export", spec.id, False)
+                    record.update(state="capacity_blocked", reason=reason)
                     release()
                     if on_failure is not None:
                         on_failure(dict(record))
                     return
-                reserved = True
-                size = imported["bytes"]
+                reserved = directory is None
                 if type(size) is not int or size < 0:
                     raise ValueError(
                         "native migration bytes must be a nonnegative integer per rank"
@@ -177,16 +191,18 @@ class NetworkKVMigration:
                         if record["state"] != "writing":
                             return
                         try:
-                            target.storage_rpc("commit_import", spec.id)
+                            if directory is None:
+                                target.storage_rpc("commit_import", spec.id)
+                            else:
+                                result = directory.commit(spec.id, target, self.loop.now_s)
                         except BaseException as error:
                             abort("target_commit_failed")
                             if on_failure is None or not isinstance(error, Exception):
                                 raise
                             return
                         try:
-                            result = source.storage_rpc(
-                                "release_export", spec.id, spec.mode == "move"
-                            )
+                            if directory is None:
+                                result = source.storage_rpc("release_export", spec.id, spec.mode == "move")
                             record.update(
                                 state="completed",
                                 source_release=result,
@@ -220,6 +236,10 @@ class NetworkKVMigration:
                     if record["state"] != "transferring":
                         return
                     pending = set(source_devices)
+                    if not size:
+                        for rank in sorted(source_devices):
+                            delivered(rank)
+                        return
                     for partition in partitions:
                         rank = partition["rank"]
                         try:
@@ -250,11 +270,13 @@ class NetworkKVMigration:
                     send,
                 )
             except BaseException as error:
+                record["message"] = str(error)
                 abort("migration_setup_failed")
                 if on_failure is None or not isinstance(error, Exception):
                     raise
 
         self._cleanup[spec.id] = abort
-        self.executor.boundary_listeners.append(begin_if_idle)
+        if directory is None:
+            self.executor.boundary_listeners.append(begin_if_idle)
         begin_if_idle()
         return record

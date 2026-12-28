@@ -19,7 +19,7 @@ AsterMind 是一个可扩展的星座级太空智算系统仿真平台，为在�
 
 开发者可以配置业务负载和星座场景，在星载环境约束下比较不同的建链、路由、任务调度和模型部署策略，评估端到端性能并定位影响服务表现的关键因素。
 
-请求模式下，`fast_mode` 复用兼容的算子图和等价算子的预测结果。输入形状变化时，用原生 Midlayer 重新估时。参见[执行流程与加速说明](doc/detail-acceleration.md)和[离线运行脚本](scripts/run_fast_offline.py)。
+场景顶层的 `compute_mode` 提供两种选择。用 `detail_mode` 逐批计算参考结果，用 `fast_mode` 加速回放。要启用 Kernel 时延查表，在需要查表的 Cell 中指定匹配的 `kernel_table_file` 并设置 `kernel_table_policy="family"`。未配置表的 Cell 沿用原有 Fast 路径。参见[执行流程](doc/detail-acceleration.md)、[建表与验证](doc/offline-kernel-tables.md)和[离线运行脚本](scripts/run_fast_offline.py)。
 
 <p align="center">
   <picture>
@@ -56,8 +56,8 @@ Apple 芯片版安装包准备中，目标支持 macOS 13 或更高版本。
 
 **环境依赖：** x86-64 Linux，glibc 版本至少为 2.39，并提供 Git、C/C++ 工具链和 `libnuma.so.1`。需要 Python 3.12。
 ```bash
-git clone https://github.com/GUANYU-Tech/AsterMind.git
-cd AsterMind
+git clone --branch jiateng https://github.com/guanchazhe023/astermind-fastmode-dev.git
+cd astermind-fastmode-dev
 
 bash scripts/install-ubuntu-deps.sh
 python3.12 -m venv .venv

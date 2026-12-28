@@ -151,7 +151,22 @@ class StorageControlPlane(LatestControlPlane):
     def pool(self):
         return self.scheduler.kv_cache_manager.block_pool
 
+    residency = None
+
+    def resident_pages(self, hashes, computed):
+        width = self.config.kv_block_size_tokens
+        ids = []
+        for index in range(min(len(hashes), computed // width)):
+            block = self._ready_block(hashes[index])
+            if block is None:
+                break
+            ids.append(block.block_id)
+        return len(ids) * width, ids
+
     def prepare_history(self, request_id, history):
+        if self.residency is None:
+            from .session_residency import SessionResidency
+            self.residency = SessionResidency(self)
         if request_id in self.histories or request_id in self.specs:
             raise ValueError("duplicate request history")
         self.histories[request_id] = history
@@ -169,6 +184,9 @@ class StorageControlPlane(LatestControlPlane):
             raise ValueError("a claimed hit without a session identity is unsupported")
         if history is not None and not self.requested.enable_prefix_caching:
             raise ValueError("session reuse requires enable_prefix_caching")
+        if history and history.get("cache_epoch"):
+            # Namespace changes only at a fresh request boundary.
+            history = dict(history, session_id=f"{history['session_id']}\x00{history['cache_epoch']}")
         hash_block_size = self._prefix_hash_block_size()
         def hasher(request):
             identity = history or {"session_id": f"request:{spec.request_id}",
@@ -192,11 +210,37 @@ class StorageControlPlane(LatestControlPlane):
                           arrival_time=spec.arrival_time_s,
                           block_hasher=hasher if self.requested.enable_prefix_caching else None,
                           session_id=None if history is None else history["session_id"])
+        if history and history.get("ready_prefix_tokens"):
+            self._adopt_ready_prefix(request, history["ready_prefix_tokens"])
         self.scheduler.add_request(request)
         self._parked = None
         self.specs[spec.request_id] = spec
         self.highwater[spec.request_id] = 0
         self.version += 1
+
+    def _adopt_ready_prefix(self, request, tokens):
+        """Admission only. Engine has already delivered the symbolic prefix."""
+        from vllm.v1.core.kv_cache_utils import make_block_hash_with_group_id
+        width = self.config.kv_block_size_tokens
+        hashes = request.block_hashes[:tokens // width]
+        existing, missing = [], []
+        for digest in hashes:
+            page = self._ready_block(digest)
+            if page is None:
+                missing.append(digest)
+            else:
+                existing.append(page)
+        self.pool.touch(existing)
+        new = []
+        try:
+            if len(missing) + self.scheduler.kv_cache_manager.watermark_blocks > self.pool.get_num_free_blocks():
+                return  # capacity changed since dispatch, use ordinary cold admission
+            new = self.pool.get_new_blocks(len(missing))
+            for digest, block in zip(missing, new, strict=True):
+                self.pool._insert_block_hash(make_block_hash_with_group_id(digest, 0), block, width)
+                self.ready_hashes[block.block_id] = block.block_hash
+        finally:
+            self.pool.free_blocks(new + existing)
 
     def _record(self, rid, state, **extra):
         # ServingScheduler consumes admission failures from the records.
@@ -364,6 +408,8 @@ class StorageControlPlane(LatestControlPlane):
         return step
 
     def complete_step(self, step, now, **flags):
+        if self.residency is not None:
+            self.residency.completed(step)
         # Publication is fenced by actual simulated completion, before native free.
         live = self._native_block_lists()
         for rid in step.generated_tokens:
@@ -422,7 +468,8 @@ class StorageControlPlane(LatestControlPlane):
     def _compact_state(self, waiting):
         free = self.pool.get_num_free_blocks()
         referenced = self.pool.num_gpu_blocks - 1 - free
-        return {"referenced_bytes": referenced * self.config.kv_block_size_tokens
+        return {"session_deltas": self.residency.drain() if self.residency else (),
+                "referenced_bytes": referenced * self.config.kv_block_size_tokens
                 * self.config.kv_bytes_per_token,
                 "free_or_reclaimable_blocks": free,
                 "waiting_request_ids": waiting}
@@ -453,7 +500,8 @@ class StorageControlPlane(LatestControlPlane):
         cached = sum(b.block_hash is not None and self.ready_hashes.get(b.block_id) == b.block_hash for b in blocks)
         evictable_cached = sum(b.ref_cnt == 0 and b.block_hash is not None and self.ready_hashes.get(b.block_id) == b.block_hash for b in blocks)
         size = self.config.kv_block_size_tokens * self.config.kv_bytes_per_token
-        return {"source": "native_vllm_block_pool", "state_version": self.version,
+        return {"session_deltas": self.residency.drain() if self.residency else (),
+                "source": "native_vllm_block_pool", "state_version": self.version,
                 "capacity": self.scheduler.orbitserve_capacity, "total_blocks": self.pool.num_gpu_blocks,
                 "usable_blocks": len(blocks), "referenced_unique_blocks": referenced,
                 "referenced_bytes": referenced * size, "free_or_reclaimable_blocks": self.pool.get_num_free_blocks(),

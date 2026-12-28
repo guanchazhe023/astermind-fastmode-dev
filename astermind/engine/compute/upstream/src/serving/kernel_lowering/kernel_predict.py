@@ -451,7 +451,7 @@ def _predict_bound_fp8_source_call(call, hardware, method, predict_stage):
 def predict_kernel_plan(plan: KernelPlan, hardware_by_id: Mapping[str, object],
                         method: str = "midlayer",
                         memo: KernelPredictionMemo | None = None, *,
-                        communication=None, external_ids=None):
+                        communication=None, external_ids=None, prefilled=None):
     """Predict every call. An external transport may bind its own network nodes.
 
     The default is the native CommunicationPredictor. Never memoize external
@@ -464,7 +464,7 @@ def predict_kernel_plan(plan: KernelPlan, hardware_by_id: Mapping[str, object],
     has_bound_fp8 = (memo is not None and method == "midlayer" and any(
         call.source_launches is not None and call.kernel_spec.kind is KernelKind.FUSED_MOE
         and _bound_fp8_source_call(call, method) for call in plan.calls))
-    retained_groups = (None if memo is None or has_bound_fp8
+    retained_groups = (None if memo is None or has_bound_fp8 or prefilled
         else memo.plan_identity_groups(plan, hardware_by_id))
     ordered_calls = () if retained_groups is not None else plan.topological_order()
     from .attention_memory_bindings import _FA3SourceCallContext, fa3_plan_call_groups, predict_fa3_plan_call
@@ -497,8 +497,10 @@ def predict_kernel_plan(plan: KernelPlan, hardware_by_id: Mapping[str, object],
     # prediction method, and exact HWSpec object.  A rank whose spec differs
     # in any field therefore forms its own group automatically.
     identity_groups = {}
-    predictions = {}
+    predictions = {} if prefilled is None else dict(prefilled)
     for call in ordered_calls:
+        if prefilled and call.call_id in prefilled:
+            continue
         if (communication is not None and call.kernel_spec.kind is KernelKind.COMMUNICATION
                     and (external_ids is None or call.call_id in external_ids)):
             predictions[call.call_id] = communication(call.call_id, call.kernel_spec)

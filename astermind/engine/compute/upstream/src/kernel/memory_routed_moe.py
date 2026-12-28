@@ -1,4 +1,6 @@
 """Marlin routed wrapper payloads and shared intermediate-cache lifetime."""
+from math import prod
+
 from src.kernel.kernel_spec import KernelKind
 from src.kernel.memory_access import (
     AccessScope, AddressLevel, Coverage, EventKind, EventRef, Granularity,
@@ -36,6 +38,44 @@ def _routed_layouts(tokens,experts,topk,hidden,intermediate,scale_dtype,width):
             ('w2_scale',(experts,hidden*(intermediate//32)),scale_dtype,width),
             ('w13',(rows,2*intermediate),'bf16',2),('activation',(rows,intermediate),'bf16',2),
             ('down',(rows,hidden),'bf16',2),('output',(tokens,hidden),'bf16',2))
+
+
+def implicit_routed_moe_demands(kernel, hardware):
+    """Project the retained price of the canonical, caller-unbound row program.
+
+    Only the three inputs used by the aggregate predictor are returned.
+    Export, caller storage and scratch/metadata diagnostics need the tile program.
+    """
+    if not has_routed_moe_source(kernel, hardware) or kernel.hardware_id != hardware.hardware_id:
+        raise ValueError("routed projection requires a matching source and device")
+    tokens, experts, topk, hidden, intermediate = (
+        kernel.shape[name] for name in ("tokens", "experts", "topk", "hidden", "intermediate"))
+    counts = kernel.attributes["local_tokens_per_expert"]
+    if (kernel.launch.tiling.tile_shape["m"] not in (8, 16, 32, 48, 64)
+            or len(counts) != experts or min(tokens, experts, topk, hidden, intermediate) <= 0
+            or any(type(n) is not int or n < 0 for n in counts)
+            or sum(counts) != tokens * topk):
+        raise ValueError("invalid routed wrapper tile or expert row counts")
+    if ((experts + 31) // 32 * 32 < 1024
+            and (hardware.num_compute_units <= 0 or hardware.max_smem_per_block_bytes <= 512)):
+        raise ValueError("invalid routed wrapper runtime capacity")
+
+    sizes = {role: prod(shape) * width for role, shape, _, width in routed_moe_layouts(kernel)}
+    # Each routed row reads the query and one ID/weight pair. The three
+    # intermediates are each written then read, even when cache13 is shared.
+    temporary = sizes["w13"] + sizes["activation"] + sizes["down"]
+    weight = sum(sizes[role] // experts for role in
+                 ("w13_weight", "w13_scale", "w2_weight", "w2_scale"))
+    return {
+        "geometry": (tokens, topk, hidden, intermediate),
+        "routing": (counts, counts),
+        "routed_traffic": {
+            "activation_read": topk * sizes["query"] + sizes["routing"] + sizes["router_weight"] + temporary,
+            "output_write": temporary + sizes["output"],
+            "weight_per_expert": weight,
+            "weight_compulsory": weight * sum(n > 0 for n in counts),
+        },
+    }
 
 
 def standalone_routed_moe_bindings(kernel, *, call_id, binding_id):

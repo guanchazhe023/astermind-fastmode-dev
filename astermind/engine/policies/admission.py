@@ -36,6 +36,9 @@ def admit_request(self, request):
             index = bisect_right(times, self.loop.now_s)
             if index < len(times) and (self.host.end is None or times[index] < self.host.end):
                 loop = self.host.timeline if getattr(self, "request_driver", None) else self.loop
+                if getattr(self, "request_driver", None) is not None:
+                    # This future selection bypasses the ordinary replay heap.
+                    self.request_driver.lookahead = False
                 loop.schedule(Time(times[index]), 1, "request:retry-cell-selection",
                                    lambda: admit_request(self, request))
                 return
@@ -64,7 +67,9 @@ def admit_request(self, request):
     # The user may explicitly choose trace-local history. Bind at upload
     # completion, when the chosen Cell actually sees the input. Other
     # configurations retain the declared causal gate and failure handling.
-    parent = None if getattr(self.config, "fast_cell_local_history", False) else self.config.predecessor(request)
+    migrates = request.session_id in getattr(self, "_migration_sessions", ())
+    local = getattr(self.config, "fast_cell_local_history", False) and not migrates
+    parent = None if local else self.config.predecessor(request)
     readiness = {"input": False, "kv": not required, "admitted": False,
                  "parent": parent is None or 'compute_complete_ns' in self.state[parent]}
     pending_kv = {m.id for m in required}
@@ -97,7 +102,7 @@ def admit_request(self, request):
         # can find resident pages, including earlier turns at this Cell.
         cell = self.cells[cell_config.id]
         session, context_parent = request.session_id, request.parent_context_id
-        if getattr(self, "_legacy_cell_local_history", False):
+        if getattr(self, "_legacy_cell_local_history", False) and not migrates:
             session, context_parent = legacy_cell_history(cell.history_store, request)
         cell_request = CellRequest(internal_id, self.loop.now_s, request.input_tokens, request.output_tokens,
             prefix_hit_tokens=0 if per_turn else request.prefix_hit_tokens,

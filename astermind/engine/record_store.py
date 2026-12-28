@@ -101,3 +101,50 @@ Use append/extend and read operations only; sealed values are immutable.
 
     def __contains__(self, value):
         return any(row == value for row in self)
+
+
+class ClockRecords(CompressedRecords):
+    """Store a callback as an integer tick and a dispatch as a fixed tuple.
+
+    The public view expands the original dictionaries, including exact clock
+    stamps. Other rows still take the ordinary append/stamp path. The identity
+    and order of public events are unaffected by compression boundaries.
+    """
+
+    def callback(self, time):
+        self._append_stamped(time.ticks)
+
+    def dispatch(self, time, event):
+        self._append_stamped((time.ticks, event.priority, event.sequence, event.kind,
+                              event.owner_id, event.metadata))
+
+    @staticmethod
+    def _expand(value):
+        from .clock import Time
+        if type(value) is int:
+            return dict(time_s=Time.from_ticks(value), kind="external_callback",
+                        request_id=None, time_ticks=str(value))
+        if type(value) is tuple:
+            t, priority, seq, name, owner, metadata = value
+            return dict(time_s=Time.from_ticks(t), priority=priority, sequence=seq,
+                        event=name, owner_id=owner, metadata=metadata, time_ticks=str(t))
+        return value
+
+    def _chunk(self, index):
+        if self.cached_index != index:
+            self.cached_rows = list(map(self._expand, super()._chunk(index)))
+        return self.cached_rows
+
+    def __getitem__(self, key):
+        value = super().__getitem__(key)
+        if type(value) in (int, tuple):  # only an unread tail row
+            pos = key if key < 0 else key - self.saved
+            self.tail[pos] = value = self._expand(value)
+        return value
+
+    def __iter__(self):
+        for index in range(len(self.chunks)):
+            yield from self._chunk(index)
+        for i, value in enumerate(self.tail):
+            self.tail[i] = row = self._expand(value)
+            yield row

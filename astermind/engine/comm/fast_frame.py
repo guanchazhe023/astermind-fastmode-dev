@@ -11,7 +11,8 @@ from .target_network import TargetRoutes
 
 
 class FastFrame:
-    def __init__(self):
+    def __init__(self, *, public_events=False):
+        self.public_events = public_events
         self.routes = self.policy = None
         self.plans = {}
         self.plan_capacity = 256
@@ -22,6 +23,9 @@ class FastFrame:
         self.path_allocation = None
 
     def allocate(self, allocator, demands, capacities):
+        if self.public_events:
+            # Retain the normal allocator and all usage notifications.
+            return None
         if self.path_allocation is None:
             from .fast_allocation import PathAllocation
             self.path_allocation = PathAllocation(allocator)
@@ -72,12 +76,22 @@ class FastFrame:
                 or routes.routing_policy not in ("min_hops", "min_propagation")
                 or type(op) is not CommunicationOperator or type(op.bytes) is not int
                 or not op.cell_id or not isinstance(op.task_id, str) or not op.task_id.strip()
-                or op.traffic_matrix_bytes):
+                or (op.traffic_matrix_bytes and not self.public_events)):
             return plan_communication(network, policy, op, now, routes)
         # Include semantic inputs and the Cell's hardware/algorithm policy.
         # Use the original validator for mutable adapters and exotic inputs.
         key = (op.cell_id, op.operation, op.algorithm, op.participants, op.bytes,
                op.bytes_semantics, op.ring_order, op.reduction, op.partition_bytes)
+        matrix = op.traffic_matrix_bytes
+        if matrix:
+            # A layer can reuse a routed collective only for the exact
+            # current matrix, including direction, row order and every byte.
+            # Validate scalars before hashing (True and 1 compare equal).
+            if (type(matrix) is not tuple or len(matrix) > 32
+                    or any(type(row) is not tuple or len(row) != len(matrix)
+                           or any(type(n) is not int for n in row) for row in matrix)):
+                return plan_communication(network, policy, op, now, routes)
+            key += (matrix,)
         try:
             plan = self.plans.get(key)
         except TypeError:

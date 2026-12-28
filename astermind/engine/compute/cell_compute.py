@@ -32,6 +32,7 @@ class TimedPlan(NamedTuple):
     logical: tuple
     stats: dict
     native: dict
+    routed: dict | None = None
 
 
 def predict_device_plan(plan, execution, owners, *, summary=False, batch_state=None):
@@ -91,17 +92,31 @@ def _native_intervals(plan, execution, predictions):
 class DetailCompute:
     """Lower and time device kernels for the local or Engine DAG executor."""
 
-    def __init__(self, config, control, paths=None):
+    table_graphs = None
+
+    def __init__(self, config, control, paths=None, execution=None):
         from .runtime import create_midlayer_runtime
         if config.data_parallel_size != 1 or config.host_launch_profile_file:
             raise ValueError("detail Cell worker requires device-only DP1")
         self.config = config
         self.requests = control.specs if hasattr(control, "specs") else control._requests
-        _, self.execution, _ = create_midlayer_runtime(config, with_scheduler=False)
+        if execution is None:
+            _, execution, _ = create_midlayer_runtime(config, with_scheduler=False)
+        self.execution = execution
         self.network = CellNetwork(paths) if paths and not isinstance(paths, dict) else None
         self.owners = (paths if isinstance(paths, dict) else
                        {(p.pool_name, p.rank): p.satellite_id for p in self.network.placements}
                        if self.network else {})
+        self.table_graphs = None
+        if (config.kernel_table_file and config.kernel_table_policy in ("strict", "family")
+                and self.network
+                and config.deployment == "colocated" and config.scheduler_adapter == "vllm_0_30"):
+            from .table_graph import TableGraphs
+            self.table_graphs = TableGraphs(self.execution, self.owners,
+                                            getattr(control, "attention_kv_layout", None), private=True)
+        if config.kernelplan_templates or config.kernel_lut or self.table_graphs is not None:
+            from .kernelplan import prebuild
+            prebuild(config, self.execution, self.table_graphs)
 
     def predict(self, step):
         from .runtime import prepare_scheduled_step
@@ -122,7 +137,13 @@ class DetailCompute:
             bound = fast.programs.phase_plans.lookup(fast.programs, step, lengths, self.owners)
             if bound is not None:
                 return bound
+        if local and self.table_graphs is not None:
+            bound = self.table_graphs.lookup(step, lengths)
+            if bound is not None:
+                return bound
         plan = prepare_scheduled_step(self.execution, step, lengths)
+        if local and self.table_graphs is not None:
+            self.table_graphs.remember(step, lengths, plan)
         if local:
             # Same process: hand the original plan directly to RuntimeBatchExecutor.
             return plan
@@ -144,4 +165,8 @@ class DetailCompute:
         logical = tuple(_logical_schedule(plan, *inputs))
         if len(logical) != plan.logical_call_count:
             raise ValueError("incomplete Cell kernel schedule")
-        return TimedPlan(calls, logical, self.execution.performance_stats(), native)
+        stats = self.execution.performance_stats()
+        templates = getattr(self.execution, "kernelplan_templates", None)
+        if templates is not None and "offline_batches" in templates.stats:
+            stats = dict(stats, offline_table=dict(templates.stats))
+        return TimedPlan(calls, logical, stats, native)

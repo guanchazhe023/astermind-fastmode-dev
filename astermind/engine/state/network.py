@@ -198,9 +198,17 @@ class NetworkState:
         return rows[index][1]
 
     def sample_time(self, time_s):
-        return self.environment_times[
-            max(0, bisect.bisect_right(self.environment_times, time_s) - 1)
-        ]
+        # Many thousands of links in a snapshot read the same exact clock
+        # object. Share only the index into the immutable ephemeris, never
+        # an edge's directional attributes or its contact boundary.
+        last = getattr(self, "_frame_sample", None)
+        times = self.environment_times
+        if last and last[0] is time_s and last[1] is times:
+            return last[2]
+        sample = times[max(0, bisect.bisect_right(times, time_s) - 1)]
+        if last is not None:
+            self._frame_sample = (time_s, times, sample)
+        return sample
 
     def _attribute_time(self, edge, time_s):
         # Fractional arrivals in the same physical interval share one cache

@@ -3,13 +3,15 @@
 The PyPI GPU wheel performs platform discovery while importing its config
 stack.  The scheduler itself is CPU control-plane code, so this module starts
 it in a dedicated process, pins the audited wheel's Python sources, and
-installs device-access tripwires before importing vLLM.  No vLLM module is
-imported in the simulator process.
+installs device-access tripwires before importing vLLM.  Only the opt-in single-process CPU mode
+imports vLLM in the simulator process.
 """
 
 from __future__ import annotations
 
 from collections import Counter, deque
+from contextvars import ContextVar
+
 import hashlib
 import importlib.metadata
 import importlib.util
@@ -130,6 +132,10 @@ _PINNED_SOURCE_HASHES = (
 )
 
 
+# Set only during synchronous construction of a Fast in-process Cell.
+inline_runtime = ContextVar("inline_runtime", default=None)
+
+
 def vllm_scheduler_source_identity() -> dict[str, object]:
     """Return the immutable source/package identity of the pinned runtime."""
 
@@ -150,7 +156,7 @@ _case_release = None
 
 
 def begin_case_release(source):
-    """Called once by the isolated fork server, never by the simulation host."""
+    """Begin startup verification for a packaged release."""
     global _case_release
     if not _PACKAGED_RELEASE:
         return
@@ -201,6 +207,10 @@ def vllm030_source_identity(source_root: Path) -> dict[str, str]:
     production process or the 0.11 runtime/allocator manifest above.
     """
     source_root = Path(source_root).resolve()
+    runtime = inline_runtime.get()
+    monitored = runtime is not None and runtime.watch(source_root / "vllm")
+    if monitored and source_root in runtime.identities:
+        return runtime.identities[source_root].copy()
     commit = subprocess.check_output(
         ["git", "-C", str(source_root), "rev-parse", "HEAD"], text=True).strip()
     tag = subprocess.check_output(
@@ -219,8 +229,11 @@ def vllm030_source_identity(source_root: Path) -> dict[str, str]:
     locations = tuple(Path(location).resolve() for location in spec.submodule_search_locations)
     if locations != (source_root / "vllm",):
         raise RuntimeError("imported vLLM does not resolve to the pinned 0.30 checkout")
-    return {"version": "0.30.0", "source_commit": commit,
-            "source_tag": tag, "source_root": str(source_root)}
+    identity = {"version": "0.30.0", "source_commit": commit,
+                "source_tag": tag, "source_root": str(source_root)}
+    if monitored:
+        runtime.identities[source_root] = identity.copy()
+    return identity
 
 
 @dataclass(frozen=True)
@@ -691,7 +704,6 @@ class VLLM030SchedulerProcess(VLLMSchedulerProcess):
             (draft_root / "config.json").write_bytes(draft_file.read_bytes())
             scheduler_config = replace(scheduler_config, dspark_draft_model=str(draft_root))
         scheduler_config = replace(scheduler_config, model=str(model_root))
-        parent, child = multiprocessing.get_context("spawn").Pipe(duplex=True)
         environment = dict(os.environ)
         python_paths = [str(source_root), str(Path(__file__).resolve().parents[3])]
         if session_storage or "astermind" in sys.modules:
@@ -714,13 +726,9 @@ class VLLM030SchedulerProcess(VLLMSchedulerProcess):
             del environment["VLLM_PP_LAYER_PARTITION"]
         if pipeline_partition_value is not None:
             environment["VLLM_PP_LAYER_PARTITION"] = pipeline_partition_value
-        from src.serving.backend.case_model_info import current
-        inspection = current.get()
-        info_path = (inspection.for_worker(source_root, python_executable, startup_model)
-                     if inspection is not None else None)
         entry = ("import sys; sys.path.insert(0, sys.argv[2]); "
                  "from src.serving.backend.vllm_scheduler_process "
-                 "import _vllm030_pipe_worker; _vllm030_pipe_worker(int(sys.argv[1]), sys.argv[3])")
+                 "import _vllm030_pipe_worker; _vllm030_pipe_worker(int(sys.argv[1]))")
         startup = (scheduler_config, source_root, pool_name, max_batched_tokens,
                    max_requests, kv_block_size_tokens, available_memory_by_rank,
                    supported_layouts_by_rank, role)
@@ -728,16 +736,27 @@ class VLLM030SchedulerProcess(VLLMSchedulerProcess):
             startup = (*startup, True, True)
         elif session_storage:
             startup = (*startup, True)
+        local = inline_runtime.get()
+        if local is not None:
+            try:
+                effective, control, baseline = local.prepare(startup, python_executable, environment)
+                self.runtime_info = self._parse_ready(("ready", effective, control.runtime_info))
+                self._local_command = _scheduler_dispatch(control, baseline, inline=True)
+                self._startup_request = startup_request
+                self._temporary_model_directory = temporary
+                self._startup_available = False
+                self._closed = False
+                return
+            except BaseException:
+                temporary.cleanup()
+                raise
+        parent, child = multiprocessing.get_context("spawn").Pipe(duplex=True)
         try:
-            if inspection is not None and inspection.server is not None:
-                if not info_path:
-                    raise ValueError("CPU import server requires identical native worker inputs")
-                process = inspection.server.spawn(child, environment, startup)
-            else:
-                process = subprocess.Popen(
-                    [str(python_executable), "-c", entry, str(child.fileno()),
-                     str(Path(__file__).resolve().parents[3]), info_path or ""],
-                    env=environment, pass_fds=(child.fileno(),))
+            # Standalone UniSim SDK callers outside an AsterMind Simulation.
+            process = subprocess.Popen(
+                [str(python_executable), "-c", entry, str(child.fileno()),
+                 str(Path(__file__).resolve().parents[3])],
+                env=environment, pass_fds=(child.fileno(),))
         except BaseException:
             parent.close()
             child.close()
@@ -779,7 +798,8 @@ class VLLM030SchedulerProcess(VLLMSchedulerProcess):
     def bind_cell_compute(self, config):
         """Bind once, before accepting requests. No per-batch predictor RPC."""
         pid = self._rpc(("bind_cell_compute", config))
-        if pid != self._process.process.pid:
+        expected = os.getpid() if hasattr(self, "_local_command") else self._process.process.pid
+        if pid != expected:
             raise RuntimeError("Cell predictor did not bind to its scheduler process")
         self.cell_compute_pid = pid
         self.cell_messages = Counter()
@@ -807,45 +827,9 @@ class VLLM030SchedulerProcess(VLLMSchedulerProcess):
         self.cell_batches += result["counts"]["batches"]
         return result
 
-    def submit_advance(self, *args):
-        """Send one private grant. advance_requests consumes the reply in Cell order."""
-        if (self._closed or getattr(self, "_fenced_command", None) is not None
-                or getattr(self, "_resume", None) is not None):
-            raise RuntimeError("cannot issue another Cell grant")
-        self._startup_available = False
-        self._next_snapshot = None
-        command = ("advance_requests", *args)
-        try:
-            if not self._process.is_alive():
-                raise RuntimeError("vLLM scheduler process exited unexpectedly")
-            self._connection.send(command)
-            self._fenced_command = command
-            if self.cell_messages is not None:
-                self.cell_messages["advance_requests"] += 1
-        except BaseException:
-            self._force_close()
-            raise
-
     def omit_fast_record_history(self):
         if self._session_storage:
             self._rpc(("omit_fast_record_history",))
-
-    def submit_fenced_resume(self, step, end):
-        """Send one sealed private Cell command, but publish nothing yet."""
-        if (not self._fast_steps or not self._session_storage or step.finished_request_ids
-                or self._closed or not self._process.is_alive() or self._next_snapshot is not None
-                or getattr(self, "_resume", None) is not None
-                or getattr(self, "_fenced_command", None) is not None):
-            raise RuntimeError("invalid fenced scheduler continuation")
-        command = ("complete_for_resume", step.schedule.step_id, end)
-        try:
-            self._connection.send_bytes(pickle.dumps(command))
-            self._fenced_command = command
-            if self.cell_messages is not None:
-                self.cell_messages[command[0]] += 1
-        except BaseException:
-            self._force_close()
-            raise
 
     def _restore_waiters(self, state):
         """Undo the per-worker queue encoding before exposing a snapshot."""
@@ -883,41 +867,42 @@ class VLLM030SchedulerProcess(VLLMSchedulerProcess):
 
     def _rpc(self, command):
         self._startup_available = False
-        pending = getattr(self, "_fenced_command", None)
-        if pending is not None:
-            try:
-                if pending != command:
-                    raise RuntimeError("scheduler interaction inside a sealed batch interval")
-                self._fenced_command = None
-                timeout = (_PRODUCTION_TRACE_COMMAND_TIMEOUT_S if command[0] == "advance_requests"
-                           else _COMMAND_TIMEOUT_S)
-                return self._parse_response(self._receive(timeout))
-            except BaseException:
-                self._force_close()
-                raise
         # Only the immediately following compact read can consume a
         # snapshot. Any intervening command invalidates it.
         snapshot, self._next_snapshot = self._next_snapshot, None
         if (snapshot is not None and command == ("storage_snapshot", True)
-                and not self._closed and self._process.is_alive()):
+                and not self._closed and (hasattr(self, "_local_command") or self._process.is_alive())):
             return snapshot
         resume = getattr(self, "_resume", None)
         if resume is not None:
             now, plan, plan_state = resume
             if command != ("plan_step", now) or snapshot is not None or self._closed:
                 raise RuntimeError("unexpected command between paired native update and plan")
-            if not self._process.is_alive():
+            if not hasattr(self, "_local_command") and not self._process.is_alive():
                 raise RuntimeError("vLLM scheduler process exited before continuation")
             self._resume = None
             self._next_snapshot = plan_state
             return plan
         if self.cell_messages is not None:
             self.cell_messages[command[0]] += 1
-        result = super()._rpc(command)
+        if hasattr(self, "_local_command"):
+            if self._closed:
+                raise RuntimeError("local scheduler is closed")
+            result = self._local_command(command)
+        else:
+            result = super()._rpc(command)
         if self._fast_steps and self._session_storage and command[0] in ("plan_step", "complete_step"):
             result, self._next_snapshot = result
             self._restore_waiters(self._next_snapshot)
         return result
+
+    def _force_close(self):
+        if not hasattr(self, "_local_command"):
+            return super()._force_close()
+        if not self._closed:
+            self._closed = True
+            self._local_command = None
+            self._temporary_model_directory.cleanup()
 
     def rpc(self, name, *args):
         if not self._session_storage or name not in _SESSION_STORAGE_COMMANDS:
@@ -975,6 +960,10 @@ class VLLM030SchedulerProcess(VLLMSchedulerProcess):
 
 
 def _package_python_manifest(package_root: Path) -> tuple[int, str]:
+    runtime = inline_runtime.get()
+    monitored = runtime is not None and runtime.watch(package_root)
+    if monitored and package_root in runtime.manifests:
+        return runtime.manifests[package_root]
     source_paths = sorted(
         package_root.rglob("*.py"),
         key=lambda path: path.relative_to(package_root).as_posix(),
@@ -987,7 +976,11 @@ def _package_python_manifest(package_root: Path) -> tuple[int, str]:
         manifest.update(b"\0")
         manifest.update(source_hash.encode("ascii"))
         manifest.update(b"\n")
-    return len(source_paths), manifest.hexdigest()
+    result = len(source_paths), manifest.hexdigest()
+    if monitored:
+        runtime.watch(package_root)
+        runtime.manifests[package_root] = result
+    return result
 
 
 def _verify_pinned_vllm_source() -> tuple[Path, str, str]:
@@ -1042,7 +1035,7 @@ def _loaded_accelerator_libraries() -> frozenset[str]:
     return frozenset(libraries)
 
 
-def _install_cpu_device_guard() -> frozenset[str]:
+def _install_cpu_device_guard(restore=None) -> frozenset[str]:
     import torch
 
     # The CUDA-enabled PyTorch wheel links libcuda during ``import torch`` even
@@ -1062,6 +1055,14 @@ def _install_cpu_device_guard() -> frozenset[str]:
     if torch.cuda.is_initialized():
         raise RuntimeError("PyTorch import initialized a CUDA context")
 
+    if restore is not None:
+        for key in ("pynvml", "vllm.third_party.pynvml"):
+            if key in sys.modules:
+                restore.callback(sys.modules.__setitem__, key, sys.modules[key])
+            else:
+                restore.callback(sys.modules.pop, key, None)
+        for key in ("is_available", "device_count"):
+            restore.callback(setattr, torch.cuda, key, getattr(torch.cuda, key))
     nvml = _NVMLTripwire("pynvml")
     nvml.__file__ = "<midlayer-nvml-tripwire>"
     sys.modules["pynvml"] = nvml
@@ -1094,11 +1095,15 @@ def _install_cpu_device_guard() -> frozenset[str]:
         "memory_reserved",
     ):
         if hasattr(torch.cuda, name):
+            if restore is not None:
+                restore.callback(setattr, torch.cuda, name, getattr(torch.cuda, name))
             setattr(torch.cuda, name, forbidden(name))
 
     import vllm.platforms as platforms
     from vllm.platforms.cpu import CpuPlatform
 
+    if restore is not None:
+        restore.callback(setattr, platforms, "_current_platform", platforms._current_platform)
     platforms._current_platform = CpuPlatform()
     return baseline_libraries
 
@@ -1707,22 +1712,12 @@ def _restore_vllm030_fp8_mla_scheduler_controls(native, requested, model, *, max
 _SESSION_STORAGE_COMMANDS = frozenset(("prepare_history", "storage_snapshot", "inspect_prefix", "abort_request"))
 
 
-def _vllm030_pipe_worker(fd: int | None, info_path: str = "", *, prepare=None, pristine=None):
+def _vllm030_pipe_worker(fd: int | None, *, prepare=None,
+                         guarded_baseline=None):
     """Private SDK process entry; trusted local IPC, no model execution."""
     connection = Connection(fd) if fd is not None else None
     try:
         startup = connection.recv() if connection is not None else prepare
-        if pristine is not None:
-            from .case_fork import template_inputs
-            expected, (effective, control, baseline) = pristine
-            if template_inputs(startup) != expected:
-                raise ValueError("Cell startup differs from the pristine scheduler configuration")
-            vllm030_source_identity(startup[1])
-            _verify_no_accelerator_access(baseline)
-            control.runtime_info["worker_pid"] = os.getpid()
-            connection.send(("ready", effective, control.runtime_info))
-            _serve_scheduler_commands(connection, control, baseline)
-            return
         if (not isinstance(startup, tuple) or len(startup) not in (9, 10, 11)
                 or any(flag is not True for flag in startup[9:])):
             raise ValueError("invalid isolated 0.30 startup packet")
@@ -1733,7 +1728,7 @@ def _vllm030_pipe_worker(fd: int | None, info_path: str = "", *, prepare=None, p
         if role not in ("colocated", "prefill", "decode") and worker_role_operator_group(role) != "attention":
             raise ValueError("invalid isolated 0.30 Scheduler role")
         identity = vllm030_source_identity(source_root)
-        baseline = _install_cpu_device_guard()
+        baseline = _install_cpu_device_guard() if guarded_baseline is None else guarded_baseline
         from src.serving.backend.vllm import VLLMBackend
         from src.serving.kv_cache.vllm_allocation import allocate_vllm030_model_cache, vllm030_worker_cache_specs
         from src.serving.parallelism.parallel_config import ParallelConfig as MidlayerParallel
@@ -1759,9 +1754,6 @@ def _vllm030_pipe_worker(fd: int | None, info_path: str = "", *, prepare=None, p
             raise NotImplementedError(
                 "Fast Mode vLLM 0.30 session storage requires synchronous colocated DP1 "
                 "without speculative decoding or host KV offload")
-        if info_path:
-            from src.serving.backend.case_model_info import seed_private_cache
-            seed_private_cache(info_path)
         target_model = ModelConfig(
                 model=requested.model, skip_tokenizer_init=True, enforce_eager=True,
                 dtype=requested.dtype, max_model_len=requested.max_model_len,
@@ -1944,6 +1936,27 @@ def _vllm030_pipe_worker(fd: int | None, info_path: str = "", *, prepare=None, p
 
 def _serve_scheduler_commands(connection: Connection, control_plane: Any,
                               baseline_libraries: frozenset[str]) -> None:
+    execute = _scheduler_dispatch(control_plane, baseline_libraries)
+    fast_steps = False
+    while True:
+        command = connection.recv()
+        result = execute(command)
+        if command[0] in ("enable_fast_steps", "enable_fast_transport"):
+            fast_steps = True
+        if command[0] == "complete_for_resume" or (fast_steps and command[0] in ("plan_step", "complete_step")):
+            connection.send_bytes(pickle.dumps(("ok", result)))
+        else:
+            connection.send(("ok", result))
+        if command[0] in ("abort_observation", "close"):
+            return
+        if command[0] == "advance_requests" and (until := command[5].get("lookahead_until")) is not None:
+            execute.prepare_next(result, until, connection.poll)
+
+
+def _scheduler_dispatch(control_plane, baseline_libraries, *, inline=False):
+    """One command handler per scheduler, shared by the Pipe and direct transports."""
+    # Only a pipe unpickles compact packets back into BackendStep objects.
+    local_plan = getattr(control_plane, "plan_local_step", None) if inline else None
     pending_steps: deque[Any] = deque()
     commands_since_device_audit = 0
     fast_steps = False
@@ -1961,11 +1974,11 @@ def _serve_scheduler_commands(connection: Connection, control_plane: Any,
             _verify_no_cuda_context()
 
     def plan(now):
-        step = control_plane.plan_step(now)
+        step = local_plan(now) if local_plan is not None else control_plane.plan_step(now)
         if step is None:
             return None
         pending_steps.append(step)
-        packet = getattr(control_plane, "_wire_step", None) if fast_steps else None
+        packet = getattr(control_plane, "_wire_step", None) if fast_steps and not inline else None
         wire = packet if packet is not None and packet.step is step else step
         if cell_compute is None:
             return wire
@@ -1990,8 +2003,8 @@ def _serve_scheduler_commands(connection: Connection, control_plane: Any,
             last_waiters = waiting
         return state
 
-    while True:
-        command = connection.recv()
+    def execute(command):
+        nonlocal fast_steps, cell_compute, request_runner
         if not isinstance(command, tuple) or not command:
             raise TypeError("vLLM scheduler command must be a non-empty tuple")
         name = command[0]
@@ -2047,10 +2060,10 @@ def _serve_scheduler_commands(connection: Connection, control_plane: Any,
                     or control_plane.scheduler_config.scheduler_version != "0.30.0"):
                 raise ValueError("Cell compute requires a fresh native 0.30 scheduler")
             from astermind.engine.compute.cell_compute import DetailCompute
-            mode, config, paths = command[1]
+            mode, config, paths, *existing = command[1]
             if mode != "detail":
                 raise ValueError("Cell workers require a Detail kernel plan")
-            cell_compute = DetailCompute(config, control_plane, paths)
+            cell_compute = DetailCompute(config, control_plane, paths, *existing)
             result = os.getpid()
         elif name == "plan_step":
             if len(command) != 2:
@@ -2169,8 +2182,7 @@ def _serve_scheduler_commands(connection: Connection, control_plane: Any,
             if len(command) != 1:
                 raise ValueError("abort_observation command has invalid arity")
             _verify_no_accelerator_access(baseline_libraries)
-            connection.send(("ok", None))
-            break
+            return None
         elif name == "close":
             if len(command) != 1:
                 raise ValueError("close command has invalid arity")
@@ -2182,8 +2194,7 @@ def _serve_scheduler_commands(connection: Connection, control_plane: Any,
             else:
                 control_plane.assert_mtp_contract_exhausted()
             _verify_no_accelerator_access(baseline_libraries)
-            connection.send(("ok", None))
-            break
+            return None
         else:
             raise ValueError(f"unknown vLLM scheduler command: {name!r}")
         audit_device()
@@ -2193,16 +2204,19 @@ def _serve_scheduler_commands(connection: Connection, control_plane: Any,
             updated = compact_state()
             planned = plan(command[2])
             audit_device()
-            pair = result, updated, planned, compact_state()
-            connection.send_bytes(pickle.dumps(("ok", pair)))
+            return result, updated, planned, compact_state()
         elif fast_steps and name in ("plan_step", "complete_step"):
             # Send only after native schedule/update and all device checks.
             # No speculative plan: arrivals can still join the next batch.
             if control_plane.runtime_info.get("session_storage") is True:
                 result = (result, compact_state())
-            connection.send_bytes(pickle.dumps(("ok", result)))
-        else:
-            connection.send(("ok", result))
+        return result
+
+    def prepare_next(result, until, pending):
+        request_runner.prepare_next(result, until, pending)
+
+    execute.prepare_next = prepare_next
+    return execute
 
 
 def _finalize_worker(

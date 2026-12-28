@@ -34,8 +34,20 @@ _SOURCE_INPUTS = "embedding_token_ids" in _STEP_PARAMETERS
 _HAS_PLAN_BUILDER = hasattr(ServingExecutionContext, "prepare_step")
 
 
-def prepare_scheduled_step(execution, step, source_prompt_lengths):
+def prepare_scheduled_step(execution, step, source_prompt_lengths, *, table_source=False):
     """Adapt the Scheduler batch to the dev plan builder."""
+    templates = getattr(execution, "kernelplan_templates", None)
+    if templates is None:
+        return _prepare_native_step(execution, step, source_prompt_lengths, table_source=table_source)
+    with templates.phase(step.schedule):
+        plan = _prepare_native_step(execution, step, source_prompt_lengths, table_source=table_source)
+    tag = getattr(getattr(execution, "kernel_lut", None), "tag", None)
+    if tag is not None:
+        tag(plan, step.schedule)
+    return plan
+
+
+def _prepare_native_step(execution, step, source_prompt_lengths, *, table_source=False):
     if not _HAS_PLAN_BUILDER or not _SOURCE_INPUTS or "source_prompt_lengths" in _STEP_PARAMETERS:
         raise NotImplementedError("strict surrogate run requires the unpriced prepare_step interface")
     source_inputs = {
@@ -61,7 +73,10 @@ def prepare_scheduled_step(execution, step, source_prompt_lengths):
         )
         # A fresh dense DSA prompt is only valid up to the indexer's top-k.
         # Cached or longer prompts require the native sparse caller.
-        if (getattr(execution, "fast_plans", None) is not None
+        # Select the same native sparse caller in the offline collector,
+        # graph builder and strict fallback. No change to ordinary Detail.
+        strict = getattr(getattr(execution, "kernel_lut", None), "policy", None) in ("strict", "family")
+        if ((table_source or strict or getattr(execution, "fast_plans", None) is not None)
                 and execution.model.attention_layout == "dsa_mla"
                 and runtime.glm_prefill_attention_source is None
                 and any(r.phase == "prefill" and (r.computed_tokens or
@@ -71,7 +86,8 @@ def prepare_scheduled_step(execution, step, source_prompt_lengths):
     try:
         fast = getattr(execution, "fast_plans", None)
         if fast is not None and execution._lowering_memo is not None:
-            with execution._lowering_memo.step():
+            from src.serving.workload.runtime_inputs import expert_count_scope
+            with execution._lowering_memo.step(), expert_count_scope():
                 # Accept zero-length prefix rows in a mixed native trace.
                 if (execution.model.model_type == "deepseek_v3"
                         and step.model_source_inputs is None):
@@ -124,14 +140,27 @@ class MidlayerCellConfig:
     fast_roofline: FastRoofline | None = None
     fast_kv_pool_blocks: int | None = None
     fast_link_contention: bool = False
+    kernelplan_templates: bool = False
+    kernel_lut: bool = False
+    kernel_table_file: str | None = None
+    kernel_table_policy: Literal["strict", "detail", "family"] = "strict"
+    graph_prompt_hints: tuple[int, ...] = ()
+    isolated_isl_table_file: str | None = None
+    isolated_isl_contract: str | None = None
 
 
-def _runtime_inputs(config, model, *, portable_fp8=False):
+def _runtime_inputs(config, model, *, portable_fp8=False, fast_mode=False):
     seed = config.expert_routing_seed
     if model.num_experts:
         if type(seed) is not int or seed < 0:
             raise ValueError("a MoE Cell requires a nonnegative expert_routing_seed")
-        routing = ExpertRoutingInput.seeded_assumption("orbitserve-explicit-routing-assumption", seed)
+        # Direct WideEP regenerates per-token destinations for the byte matrix.
+        # It must retain the same draws as the histogram used for compute.
+        source = "orbitserve-explicit-routing-assumption"
+        if fast_mode and not (config.enable_expert_parallel and config.data_parallel_size > 1):
+            routing = ExpertRoutingInput.seeded_assumption(source, seed, grouped_counts=True)
+        else:
+            routing = ExpertRoutingInput.seeded_assumption(source, seed)
     else:
         if config.enable_expert_parallel or seed is not None:
             raise ValueError("dense Cells cannot carry expert parallelism or routing inputs")
@@ -239,6 +268,9 @@ def _runtime_inputs(config, model, *, portable_fp8=False):
 
 
 def create_midlayer_runtime(config: MidlayerCellConfig, *, with_scheduler: bool = True):
+    if config.kernel_table_file and (config.compute_mode != "midlayer" or config.kernel_lut):
+        raise ValueError("offline tables require the native midlayer plan and no online LUT")
+    table_config = config
     if config.compute_mode not in ("midlayer", "roofline", "fast_mode"):
         raise ValueError("compute_mode must be midlayer, roofline or fast_mode")
     loaded_root = Path(getfile(HWSpec)).resolve().parents[2]
@@ -286,13 +318,11 @@ def create_midlayer_runtime(config: MidlayerCellConfig, *, with_scheduler: bool 
     if isinstance(config.watermark, bool) or not math.isfinite(config.watermark) or not 0 <= config.watermark < 1:
         raise ValueError("watermark must be in [0, 1)")
     hardware_path = config.root / config.hardware_file
-    if fast_mode:
-        from src.serving.backend.case_model_info import current, fork_hardware
-        case = current.get()
-        documents = case.hardware if case is not None else fork_hardware.get()
-        if documents is not None:
-            # HWSpec deep-copies dictionary inputs and validates every instance.
-            hardware_path = documents.load(hardware_path)
+    from src.serving.backend.vllm_scheduler_process import inline_runtime
+    case = inline_runtime.get()
+    if case is not None:
+        # HWSpec copies and validates its input. Only YAML parsing is shared.
+        hardware_path = case.hardware.load(hardware_path)
     hardware = HWSpec(hardware_path)
     if hardware.hardware_id != config.hardware_id:
         raise ValueError("Cell hardware_id does not match the selected hardware profile")
@@ -318,7 +348,7 @@ def create_midlayer_runtime(config: MidlayerCellConfig, *, with_scheduler: bool 
                              and config.scheduler_adapter == "vllm_0_30"
                              and (model.model_type in ("deepseek_v3", "deepseek_v4", "kimi_k2", "kimi_linear")
                                   or model.model_type == "glm_moe_dsa" and model.weight_dtype == "fp8"))
-    fast_session = (fast_mode and config.scheduler_adapter == "vllm_0_30"
+    fast_session = (config.scheduler_adapter == "vllm_0_30"
                     and config.enable_prefix_caching)
     if fast_session:
         validate_fast_session_storage(config, model)
@@ -373,7 +403,8 @@ def create_midlayer_runtime(config: MidlayerCellConfig, *, with_scheduler: bool 
         model, deployment, {config.hardware_id: hardware}, "analytical_launch",
         # Fast compiles native Midlayer plans without replacing the predictors.
         "midlayer" if fast_mode else config.compute_mode,
-        _runtime_inputs(source_config, model, portable_fp8=portable_fp8), host_launch_profiles=host_profiles,
+        _runtime_inputs(source_config, model, portable_fp8=portable_fp8, fast_mode=fast_mode),
+        host_launch_profiles=host_profiles,
         execution_mode=config.execution_mode,
         # Older explicit snapshots provide eager Host intervals with the device timeline.
         materialize_timeline_details=host_profiles is not None,
@@ -386,6 +417,15 @@ def create_midlayer_runtime(config: MidlayerCellConfig, *, with_scheduler: bool 
         execution.fast_plans.programs = OperatorPrograms(execution)
         if execution._lowering_memo is not None:
             execution._lowering_memo = SlotLoweringMemo(execution.fast_plans.stats)
+    elif config.kernelplan_templates or config.kernel_lut or config.kernel_table_file:
+        from src.serving.kernel_lowering.plan_templates import PlanTemplates
+        execution.kernelplan_templates = PlanTemplates()
+        if config.kernel_table_file:
+            from .kernel_table import OfflineKernelTable
+            execution.kernel_lut = OfflineKernelTable.load(table_config, execution.kernelplan_templates.stats)
+        elif config.kernel_lut:
+            from .kernel_lut import KernelLUT
+            execution.kernel_lut = KernelLUT(execution.kernelplan_templates.stats)
     if (not vendor_kimi and not portable_k3 and not portable_fp8 and config.fast_glm_dsa_score is None
             and not _uses_glm_batch_expert_program(config, model)
             and not _uses_portable_qwen_program(source_config, model)):

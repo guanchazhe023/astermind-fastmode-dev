@@ -129,11 +129,17 @@ class NativeGroupedSessionControl(StorageControlPlane):
 
     def storage_snapshot(self, compact=False):
         free = self.pool.get_num_free_blocks()
-        return dict(referenced_bytes=(self.pool.num_gpu_blocks - 1 - free) * self.bytes_per_page,
+        return dict(session_deltas=self.residency.drain() if self.residency else (),
+                    referenced_bytes=(self.pool.num_gpu_blocks - 1 - free) * self.bytes_per_page,
                     free_or_reclaimable_blocks=free, records=[] if compact else list(self.records),
                     waiting_request_ids=[rid for rid, req in self.scheduler.requests.items()
                                          if req.status.name != "RUNNING"],
                     hybrid_native_hits={} if compact else dict(self.audit_hits))
+
+    def resident_pages(self, hashes, computed):
+        coordinator = self.scheduler.kv_cache_manager.coordinator
+        groups, hit, _ = coordinator.find_longest_cache_hit(hashes, computed)
+        return hit, [b.block_id for group in groups for b in group if not b.is_null]
 
     def inspect_prefix(self, history, input_tokens=None):
         from .cell_storage import history_block_hashes
@@ -229,6 +235,8 @@ class NativeGroupedSessionControl(StorageControlPlane):
         # Native update_from_output publishes the checkpoints and frees blocks.
         from .latest_vllm_backend import LatestControlPlane
 
+        if self.residency is not None:
+            self.residency.completed(step)
         result = LatestControlPlane.complete_step(self, step, now, **flags)
         for rid in step.finished_request_ids:
             self.specs.pop(rid)

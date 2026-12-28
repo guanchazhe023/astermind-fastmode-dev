@@ -11,11 +11,13 @@ from __future__ import annotations
 import heapq
 import itertools
 import math
+from functools import partial
 from collections.abc import Callable
 from dataclasses import dataclass
 from decimal import ROUND_CEILING, Decimal
 from typing import Any, Protocol
 from astermind.engine.clock import CLOCK, Time, ClockLog
+from astermind.engine.record_store import ClockRecords
 
 EventCallback = Callable[[], None]
 
@@ -54,7 +56,58 @@ class GlobalTimeline:
         self._queue: list[tuple[float, int, int, TimelineEvent, EventCallback]] = []
         self.events: list[dict[str, Any]] = ClockLog()
         self._stopped = False
-        self.current_event: TimelineEvent | None = None
+        self._current_event = None
+
+    @property
+    def current_event(self) -> TimelineEvent | None:
+        event = self._current_event
+        if type(event) is tuple:
+            # A private, indexed kernel callback stores the public record
+            # in clock format. Only explicit observers need the wrapper.
+            event = self._current_event = TimelineEvent(self._host.now, *event[1:])
+        return event
+
+    @current_event.setter
+    def current_event(self, value):
+        self._current_event = value
+
+    def kernel_queue(self):
+        """Bind the indexed executor to this exact offline event heap.
+
+        It issues the same two event kinds in dependency order. A public
+        observer or custom scheduler always gets the ordinary interface.
+        Neither public schedule() nor its return value changes.
+        """
+        host = self._host
+        if (type(self) is not GlobalTimeline or type(self.events) is not ClockRecords
+                or not getattr(host, "_integer_keys", False) or host.controller
+                or type(host.log) is not ClockRecords or "schedule" in vars(self)
+                or "push" in vars(host)):
+            return None
+        from .events import _EventEngine
+        if type(host).push is not _EventEngine.push:
+            return None
+        return self._enqueue_kernel
+
+    def _enqueue_kernel(self, at, begin, callback, index):
+        host = self._host
+        if at < host.now.ticks:
+            raise ValueError("cannot schedule a past kernel event")
+        priority, kind = (3, "kernel:start") if begin else (1, "kernel:complete")
+        stamp = (at, priority, next(self._sequence), kind, None, None)
+        self._pending += 1
+        host.sequence += 1
+        heapq.heappush(host.heap, (at, 30 + priority, host.sequence, "external_callback",
+                                  None, partial(self._dispatch_kernel, stamp, callback, index)))
+
+    def _dispatch_kernel(self, stamp, callback, index):
+        self._pending -= 1
+        self.events._append_stamped(stamp)
+        self._current_event = stamp
+        try:
+            callback(index)
+        finally:
+            self._current_event = None
 
     @property
     def now_s(self) -> float:
@@ -126,7 +179,8 @@ class GlobalTimeline:
         metadata: dict[str, Any] | None = None,
     ) -> TimelineEvent:
         at_s = at_s if isinstance(at_s, Time) else Time(at_s)
-        if at_s < self.now_s:
+        now = self.now_s
+        if (at_s.ticks < now.ticks if type(at_s) is type(now) is Time else at_s < now):
             raise ValueError("cannot schedule a past or nonfinite event")
         if type(priority) is not int:
             raise TypeError("event priority must be an integer")
@@ -141,16 +195,20 @@ class GlobalTimeline:
 
             def dispatch():
                 self._pending -= 1
-                self.events.append(
-                    {
-                        "time_s": self._host.now,
-                        "priority": event.priority,
-                        "sequence": event.sequence,
-                        "event": event.kind,
-                        "owner_id": event.owner_id,
-                        "metadata": event.metadata,
-                    }
-                )
+                if (type(self.events) is ClockRecords and not isinstance(event.owner_id, Time)
+                        and not isinstance(event.metadata, Time)):
+                    self.events.dispatch(self._host.now, event)
+                else:
+                    self.events.append(
+                        {
+                            "time_s": self._host.now,
+                            "priority": event.priority,
+                            "sequence": event.sequence,
+                            "event": event.kind,
+                            "owner_id": event.owner_id,
+                            "metadata": event.metadata,
+                        }
+                    )
                 self.current_event = event
                 try:
                     callback()

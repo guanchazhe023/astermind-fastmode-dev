@@ -16,10 +16,13 @@ from .runtime import create_midlayer_runtime, prepare_scheduled_step
 
 class ServingScheduler:
     request_driver = None
+    session_directory = None
+    active_ticks = 0
     on_first_execution = None
     cell_worker = None
     detail_config = None
     worker_stats = None
+    table_graphs = None
     defer_performance_stats = False
 
     def supports_cell_compute(self):
@@ -31,8 +34,27 @@ class ServingScheduler:
                 and detail.data_parallel_size == 1 and not detail.host_launch_profile_file)
 
     def bind_cell_compute(self, placement, *, request_paths=None):
-        """Select a single existing native process, never spawn a second worker."""
-        if placement == "engine" or self.cell_worker is not None:
+        """Bind the local scheduler to its existing execution state."""
+        if self.cell_worker is not None:
+            return
+        if placement == "engine" or (placement != "cell" and not self.supports_cell_compute()):
+            config = self.detail_config
+            if (config is not None and getattr(config, "kernel_table_file", None)
+                    and config.kernel_table_policy in ("strict", "family") and not config.host_launch_profile_file
+                    and config.scheduler_adapter == "vllm_0_30" and config.deployment == "colocated"
+                    and self.table_graphs is None and not hasattr(self.batch_executor, "prepare_batch")):
+                from .kernelplan import prebuild
+                from .table_graph import TableGraphs
+                owners = {(p.pool_name, p.rank): p.satellite_id for p in self.batch_executor.placements.values()}
+                info = self.backend.runtime_info
+                layout = info.get("session_cache_layout") or info.get("attention_kv_layout")
+                if not layout and info.get("replicas"):
+                    replica = info["replicas"][0]
+                    layout = replica.get("session_cache_layout") or replica.get("attention_kv_layout")
+                if layout is None:
+                    layout = "paged_varlen" if self.execution.model.attention_layout == "standard_gqa" else "mla"
+                self.table_graphs = TableGraphs(self.execution, owners, layout)
+                prebuild(config, self.execution, self.table_graphs)
             return
         if not self.supports_cell_compute():
             if placement == "cell":
@@ -43,7 +65,10 @@ class ServingScheduler:
         # stays in the Engine and is consulted when the transfer is released.
         paths = request_paths if request_paths is not None else {
             (p.pool_name, p.rank): p.satellite_id for p in executor.placements.values()}
-        control.bind_cell_compute(("detail", self.detail_config, paths))
+        binding = ("detail", self.detail_config, paths)
+        if hasattr(control, "_local_command"):
+            binding += (self.execution,)
+        control.bind_cell_compute(binding)
         self.cell_worker = executor.cell_worker = control
 
     def __init__(self, cell_id: str, loop: CellEventLoop, backend, execution,
@@ -173,6 +198,8 @@ class ServingScheduler:
         if request.prefix_hit_tokens and self._native_only_prefix:
             raise ValueError("hybrid prefix hits are discovered by the native scheduler; omit the prefix hint")
         history = self.history_store.prepare(request)
+        if history is not None and self.session_directory is not None:
+            history = self.session_directory.admission(self.cell_id, request, history)
         if self.request_driver is not None:
             if history is not None and not self.storage_enabled:
                 self.history_store.abort(request)
@@ -267,8 +294,18 @@ class ServingScheduler:
         if self.cell_worker is None:
             prompt_lengths = tuple(self._requests[row.request_id].input_tokens for row in step.schedule.requests)
             prepare_batch = getattr(self.batch_executor, "prepare_batch", None)
-            plan = (prepare_batch(step, prompt_lengths) if prepare_batch is not None
-                    else prepare_scheduled_step(self.execution, step, source_prompt_lengths=prompt_lengths))
+            if prepare_batch is not None:
+                plan = prepare_batch(step, prompt_lengths)
+            else:
+                graphs = self.table_graphs
+                plan = graphs.lookup(step, prompt_lengths) if graphs is not None else None
+                if plan is None:
+                    plan = prepare_scheduled_step(self.execution, step, source_prompt_lengths=prompt_lengths)
+                    if graphs is not None:
+                        graphs.remember(step, prompt_lengths, plan)
+        self._start_planned_step(step, plan)
+
+    def _start_planned_step(self, step, plan):
         start = self.loop.now_s
         self._inflight = (step, start)
         for request_id in step.schedule.preempted_request_ids:
@@ -382,6 +419,7 @@ class ServingScheduler:
         if end != self.loop.now_s:
             raise RuntimeError("step completion at wrong time")
         elapsed = end - start
+        self.active_ticks += elapsed.ticks if hasattr(elapsed, "ticks") else round(elapsed * 1e18)
         for scheduled in step.schedule.requests:
             self._progress[scheduled.request_id][f"{scheduled.phase}_active_s"] += elapsed
         pair = getattr(self, "_fast_pair", None)
@@ -577,7 +615,11 @@ class ServingScheduler:
             raise NotImplementedError("native storage RPC requires an enabled session storage adapter")
         # M-L offers a control-plane injection seam, but not these new RPCs.
         # Access is confined here; the original VLLMBackend is not modified.
-        return self.backend._control_plane.rpc(name, *args)
+        result = self.backend._control_plane.rpc(name, *args)
+        if (name == "storage_snapshot" and self.session_directory is not None
+                and result and (changes := result.pop("session_deltas", ()))):
+            self.session_directory.observe(self.cell_id, changes, self.loop.now_s)
+        return result
 
     def inspect_prefix(self, session_id, context_id, *, input_tokens=None):
         history = self.history_store.history(session_id, context_id)
@@ -595,7 +637,22 @@ class ServingScheduler:
             raise NotImplementedError("session migration requires the native storage adapter")
         pool = self.execution.deployment.worker_pools["main"]
         plan = pool.parallel_plan.config
-        geometry = self.backend.runtime_info.capacity["rank_geometry"]
+        info = self.backend.runtime_info
+        if isinstance(info, dict):
+            alloc = info["native_allocation"]
+            if info.get("session_cache_layout") not in ("paged_varlen", "mla"):
+                raise NotImplementedError("migration requires a single native KV group")
+            blocks = alloc["worker_num_kv_blocks"]
+            sizes = alloc["worker_allocated_tensor_bytes"]
+            page = self.backend.config.kv_block_size_tokens * self.backend.config.kv_bytes_per_token
+            if (len(blocks) != len(pool.ranks) or len(sizes) != len(blocks)
+                    or any(b <= 0 or n != page * b for n, b in zip(sizes, blocks))):
+                raise NotImplementedError("migration requires uniform per-rank KV pages")
+            return (self.execution.model.config_sha256, alloc["kv_spec_type"],
+                    alloc["kv_block_size_tokens"], page, plan.tensor_parallel_size,
+                    plan.pipeline_parallel_size, plan.expert_parallel_size,
+                    alloc["scheduler_tensor_owners"])
+        geometry = info.capacity["rank_geometry"]
         layout = tuple(sorted((row["rank"], row["layer_start"], row["layer_end"],
                                row["kv_block_bytes"]) for row in geometry))
         if {row[0] for row in layout} != set(pool.ranks):
