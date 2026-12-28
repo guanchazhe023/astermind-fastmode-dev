@@ -1,0 +1,68 @@
+{
+  "schema_version": 1,
+  "hardware_id": "nvidia_h200",
+  "scheduler": {
+    "vllm_version": "0.30.0",
+    "source_identity": "vllm=0.30.0;source_commit=ced6857afa0ea7b2e3f0846a62e1394e90f15607;host_cpu=8358;independent_cpu_mechanism=true;decode_as_mixed_proxy=true"
+  },
+  "model": {
+    "kind": "scheduled_request_count_affine",
+    "state_dimensions": [
+      "scheduled_request_count"
+    ],
+    "statistic": "median_of_count_medians_theil_sen"
+  },
+  "max_scheduled_request_count": 32,
+  "supported_phases": [
+    "prefill",
+    "mixed",
+    "decode"
+  ],
+  "service_time_s": {
+    "plan": {
+      "intercept": 2.7381419354838728e-05,
+      "per_request": 9.68758064516129e-06
+    },
+    "update": {
+      "intercept": 1.184380645161291e-05,
+      "per_request": 6.449193548387097e-06
+    },
+    "prefill": {
+      "plan": {
+        "intercept": 2.386212903225807e-05,
+        "per_request": 4.5684370967741936e-05
+      },
+      "update": {
+        "intercept": 1.8585032258064545e-05,
+        "per_request": 1.0576217741935483e-05
+      }
+    }
+  },
+  "measurement": {
+    "boundary": "vllm_scheduler_trace_host_monotonic_plan_and_update",
+    "time_unit": "seconds",
+    "training_selection": {
+      "excluded_target_qps": 16,
+      "minimum_samples_per_phase": 32,
+      "eligible_step_rule": "nonzero_scheduled_request_count_with_positive_plan_and_update"
+    },
+    "artifacts": [
+      {
+        "path": "microbench/nvidia_h200/runtime/scheduler_host/references/independent_state_vllm030_cpu.json",
+        "sha256": "06412009282e5c4bf68d767de25f73955039ea89cc07bc3d9bfcb57438eb4981"
+      }
+    ]
+  },
+  "sync_tp8_decode_reference": {
+    "path": "microbench/nvidia_h200/runtime/scheduler_host/references/sync_tp8_decode_turnaround.json",
+    "sha256": "5efba84cc602a4d85a786a87b727634aee59337b09a43ccf9fc573a12f785dd8"
+  },
+  "sync_token_return_reference": {
+    "path": "microbench/nvidia_h200/runtime/scheduler_host/references/sync_tp8_token_return.json",
+    "sha256": "a6cbc0dee0ad1d254f96addb6f251cc4bd50b17cdf731088f25f1ce93bb769e4"
+  },
+  "sync_tp8_worker_arrivals_reference": {
+    "path": "microbench/nvidia_h200/runtime/scheduler_host/references/sync_tp8_worker_arrivals.json",
+    "sha256": "2f7d9c29a99fd1351a2dc5095983761b534997b56375b176c2194b9e39839f43"
+  }
+}

@@ -1,0 +1,50 @@
+{
+  "passed": true,
+  "seconds": 120,
+  "modes": {
+    "base": {
+      "batches": 2340,
+      "scheduler_calls": 2340,
+      "wire_hits": 0,
+      "fast_steps": 0,
+      "spans": 0
+    },
+    "fast": {
+      "batches": 2340,
+      "scheduler_calls": 12,
+      "wire_hits": 0,
+      "fast_steps": 2328,
+      "spans": 2328
+    },
+    "fastwire": {
+      "batches": 2340,
+      "scheduler_calls": 12,
+      "wire_hits": 2332,
+      "fast_steps": 2328,
+      "spans": 2328
+    },
+    "span": {
+      "batches": 2340,
+      "scheduler_calls": 12,
+      "wire_hits": 2332,
+      "fast_steps": 2328,
+      "spans": 114
+    },
+    "span3": {
+      "batches": 2340,
+      "scheduler_calls": 12,
+      "wire_hits": 2332,
+      "fast_steps": 2328,
+      "spans": 838
+    },
+    "wire": {
+      "batches": 2340,
+      "scheduler_calls": 2340,
+      "wire_hits": 2332,
+      "fast_steps": 0,
+      "spans": 0
+    }
+  },
+  "reference": "decafccc214383fa0d892cbf614aecb98c711c2882120cbe321bba3ed2954e91",
+  "timestamp_sha": "d2d0ba6f825cc760a465b6acbf388738ff4a2cc072013499aebc8d55ea12a962"
+}

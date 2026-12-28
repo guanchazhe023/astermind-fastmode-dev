@@ -1,3 +1,5 @@
+**[Operator-level Code](glm53-fast-v2/README.md)** · GLM-5.3 H200 TP8 × PP2 · [V1 到 V2 逐文件改动](glm53-fast-v2/CHANGES.md)
+
 **[GLM-5.3 Fast Mode · H200 TP8 × PP2 · 计算查表、调度与 KV 迁移](glm53-fast/README.md)**
 
 **[V1 Fast W41](FAST-W41.md)**

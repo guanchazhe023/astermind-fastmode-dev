@@ -1,3 +1,5 @@
+**[Operator-level Code](glm53-fast-v2/README.md)** · GLM-5.3 H200 TP8 × PP2 · [V1 to V2 changes](glm53-fast-v2/CHANGES.md)
+
 **[GLM-5.3 Fast Mode · H200 TP8 × PP2 · Timing table, scheduling and KV migration](glm53-fast/README.md)**
 
 **[V1 Fast W41](FAST-W41.md)**
