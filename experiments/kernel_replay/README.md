@@ -1,0 +1,90 @@
+# 在 jiateng 中逐批回放 SysPrism dev
+
+这个目录是独立实验。主代码只在 `request_worker.py` 增加接入点。通过这里的入口才启用，原来的 Detail、Fast 和表模式仍可用。实验没有修改 dev 或 vLLM 安装。AsterMind 负责调度和网络，单独的 CPU 子进程负责计算，避免两份 `src` 包互相覆盖。
+
+## 环境和首轮配对
+
+在 Linux 或 WSL 的 ext4 目录中使用 LF 源码。基线为 jiateng `e676ab7`，参考 Operator-level-Code `01c02ca` 的通信分离和连续推进，设备分支为 SysPrism `8f3e0dc`，vLLM 为 `ced6857`。实测用 Python 3.12.3 和 CPU 版依赖，已有环境如下。其他机器可按同一版本设置这三个路径，Python 环境需满足仓库和 dev 的依赖。
+
+```bash
+export PYTHON=/root/fast_roofline_1224/replayenv/bin/python
+export ORBITServe_VLLM030_SOURCE=/root/orbitserve-vllm030-source
+export SYSPRISM_SRC=/root/profile-8f3e0dc/dev
+export PYTHONPATH="$PWD:$PWD/astermind/engine/compute/upstream:$ORBITServe_VLLM030_SOURCE"
+export VLLM_TARGET_DEVICE=cpu VLLM_PLUGINS='' VLLM_NO_USAGE_STATS=1
+export ORBITServe_VLLM030_PYTHON="$PYTHON" HF_HUB_OFFLINE=1
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 PYTHONDONTWRITEBYTECODE=1
+K=experiments/kernel_replay
+"$PYTHON" -m astermind.common.build_native
+"$PYTHON" -m unittest -v experiments.kernel_replay.test_replay tests.unit.runtime.test_fast_relay
+taskset -c 2 bash "$K/pair.sh" /tmp/new-sysprism-pair
+```
+
+dev 需要原有的 `build/lru_sim.so`。新副本需先拉齐 LFS，再在其根目录中用 `mkdir -p build && gcc -O3 -shared -fPIC src/kernel/csrc/lru_sim.c -o build/lru_sim.so` 构建。实验入口核对五个目录中 3,675 个文件的内容，遇到错误版本时停止。甲乙两组使用同一场景，两个同时发出的请求经上行链路先后到达。输出 `profiles.csv`、`verified.json` 和每批明细。已有前缀不会覆盖。只测一个组合可用以下命令。
+
+```bash
+bash "$K/run.sh" full out/ref --fresh-wire --repeat
+bash "$K/run.sh" compact out/native --scheduler native --workload "$K/workloads/cell105-4568.json"
+bash "$K/run.sh" ordered out/changed --scheduler burst --workload "$K/workloads/arrivals.json"
+bash "$K/run.sh" builtin out/ref.cfg fast out/stock
+```
+
+## 可以分别开关的机制
+
+|选项|作用|
+|---|---|
+|`full`|基准。每批走原始 78 层 dev，拆出跨 Rank 通信，保留设备内复制，统一另算网络。|
+|`layers`|PP2 用 7 个、PP4 用 13 个代表层，按段区分首层、完整和共享索引。|
+|`compact-build`|PP2 用 3 个、PP4 用 5 个代表层，修正归一化、索引元数据和逐段专家路由。每批重建代表层。|
+|`compact`|增加在线 Decode 复用。原生预测一次后保留与长度无关的部分，每步重新计算索引、稀疏注意力和受路由影响的专家项。|
+|`chunks`|增加只有一条未结束 Prefill 且恰好填满 8,192 token 时的重绑。普通尾块和多个 Prefill 走在线代表层建图。|
+|`ordered`|在 chunks 上对完整分块按照 dev 关键路径顺序加价，避免乘法归约在 0.5 ps 附近跨过取整线。依旧只预测代表层。|
+|`--pp 2` 或 `--pp 4`|每段 TP8，固定每星一段，H200、FP8、DP1、EP1、无 MTP、同步、固定种子。|
+|`--scheduler native`|每个逻辑批调用 vLLM 0.30 原生调度并反馈，全新请求和变化边界始终由原生逻辑处理。默认开启。|
+|`--scheduler pages`、`incremental`|无前缀共享时，分别只增量维护页窗口，或进一步投影同一驻留页内的稳定 Decode 决策。|
+|`--scheduler burst --max-span 32`|在已确认的活跃集、KV 页、输出和外部事件边界内合并稳定步。每步仍有独立预测和完成时刻。候选不写活状态，提交严格早于上界的前缀。|
+|`--residency frontier`、`check`|仅用于启用原生前缀缓存的存储控制器。已证明仍驻留的前缀页跳过复查，驱逐和上下文变化使证明失效。check 逐次与原全扫核对。|
+|`--fresh-wire --repeat`|每批重算两波星间八流。去掉 repeat 只解第一波，乘二。两个选项都去掉时还可跨批复用。强制重算使用逐批调度。|
+|`--delivery first_then_rest --summary`|首 token 单发，其他 token 在末尾交付，保留请求与计数，省略详细历史。默认按批输出。只在交付和记录设置相同的运行之间比对。|
+|`--no-trace`|额外省掉逐批 JSON，保留每个 Cell 有序的设备、星内和星间时长 SHA-256 及总计。可与有明细的运行复核。|
+|`--count-outputs`|仅限单 Cell 单请求、无前缀、burst、summary 和 first_then_rest。在授权区间内把只更新计数的回调合并。多 Cell 会改变引擎边界，已禁止。|
+|`--host-profile`|保存父进程 cProfile，显著干扰墙钟。可用 `--gc-burst` 申请原生离线 GC 策略，是否生效看 json 的 gc.active。|
+
+`three` 是保留的朴素三层反例。位置参数 `pages` 是近似延时反例，和 `--scheduler pages` 的页管理无关。两者均不用于推荐测量。其他中间消融包括逐次重新预测变化 Kernel 的 `delta`、精确状态复用 `state` 和 7/13 层的 `kernel`。
+
+## 可选的精确 CPU 加速和最后一步离线构建
+
+```bash
+mkdir -p build catalog out
+bash "$K/build_routes.sh" "$PWD/build/route.so"
+bash "$K/build_lru.sh" "$PWD/build/interval_lru.so"
+export SYSPRISM_EXPERT_DRAWS="$PWD/build/route.so"
+export SYSPRISM_INTERVAL_LRU="$PWD/build/interval_lru.so"
+bash "$K/run.sh" lru-check
+bash "$K/run.sh" catalog catalog/p2.json --pp 2 --widths all
+bash "$K/run.sh" catalog catalog/p4.json --pp 4 --widths all
+bash "$K/run.sh" sweep catalog/p2.json --pp 2 >out/sweep2.rows
+bash "$K/run.sh" verify-fixed --pp 2 >out/fixed2.rows
+bash "$K/run.sh" tiles >out/tiles.rows
+```
+
+可用绝对路径 `OPENSSL_INCLUDE=/root/serving64-lab/speed_build/headers/usr/include` 指向本机已有的 OpenSSL 3 头文件。第一个库重现 dev 的均匀 Top-8 抽样，第二个库将同大小且读写状态相同的连续缓存对象按区间推进，跟踪缺失、淘汰和写回。两个环境变量都可以取消。指定 `SYSPRISM_LRU_CHECK=1` 会对调用的每个缓存程序再跑一次原生 C 求解器，适合核验。离线文件只是按精确 Decode 宽度构建的静态部分和动态 Kernel 参数，可选 `--widths 1,2,3`。需要同时匹配版本、配置、启动规则、KV 几何和校验和，缺宽度时在线建。无整批延时表、GEMM 插值或模糊 KV 分桶。
+
+## 256 卡实验与核验
+
+```bash
+for pp in 2 4; do
+  for area in east west central; do
+    taskset -c 2 bash "$K/run.sh" ordered "out/ord${pp}_$area" \
+      --pp "$pp" --cells "$((32/pp))" --prefix-caching --delivery first_then_rest --summary \
+      --horizon-seconds 7200 --workload "$K/workloads/geo/$area-30-60.json" \
+      --scheduler burst --residency frontier --catalog "catalog/p$pp.json"
+  done
+  bash "$K/run.sh" trace-check "$pp" out/ord${pp}_{east,west,central} >"out/actual$pp.rows"
+  bash "$K/run.sh" recheck "out/actual$pp.rows" "catalog/p$pp.json" --pp "$pp" --warm >"out/check$pp.rows"
+done
+```
+
+多 Cell 模式使用 jiateng 内联引擎，单线程串行推进，复用同配置的一个设备子进程。KV、活跃请求和网络状态均按 Cell 隔离。静态每星 TP8，本地 900 Gbps 解析 Ring，每个跨星 PP 边界两波同步，各 8 个并发流共享 400 Gbps 物理瓶颈。按版本、固定放置、负载和空闲前提复用，私有域存在额外活跃流或批次跨未建模的帧时直接报错。Cell 外流量交给公共引擎，不与私有 PP 链路共享带宽。各 Cell 的外接链路固定，保留原始网关到公共终端的竞争，没有真实星历和动态路由。
+
+`.cfg` 保存输入，`.options` 保存运行选项，`.worker` 保存实际 KV 块大小和预测器版本，`.rows` 是逻辑批次，`.wire` 是实际调用流分配器的波次，`.kv` 记录驻留检查，`.totals` 汇总当前 Cell，`.json` 是完成回执。逐批契约以调度行、请求 ID、边界、KV 事件数、设备和两种网络时长以及完成时刻为准。真实核验命令为 `python3 experiments/kernel_replay/review.py results manifest.json review`。归档中的负对照应被检出，查看 verified.json 的 paired、reductions、fixed、digests 和 stock 区分验证口径。

@@ -1,0 +1,56 @@
+{
+ "hour": 22,
+ "minute": 28,
+ "original": [
+  [
+   "sc_req_b12dbc9acf8c91e507e7b9e5",
+   "sc_sess_3fddd2d3d4dc38f8128dd45f",
+   3,
+   80883.219544,
+   "gw_dubai",
+   2960,
+   740,
+   146,
+   720,
+   "sc_req_d8f9902c1f7bf8b82dad0772"
+  ],
+  [
+   "sc_req_1a000ca2384b65a0d23a2058",
+   "sc_sess_8190ddf1065d0ffb29e8fe33",
+   23,
+   80883.482685,
+   "gw_istanbul",
+   23700,
+   5925,
+   243,
+   5895,
+   "sc_req_a885c515418c149fbf666454"
+  ],
+  [
+   "sc_req_c5a45582256638737b8a8495",
+   "sc_sess_a0831c5b29830d2deabb9a19",
+   12,
+   80885.382197,
+   "gw_frankfurt",
+   88616,
+   22154,
+   503,
+   22146,
+   "sc_req_f39008b10e9fe37631be1719"
+  ],
+  [
+   "sc_req_08a06a82bb288de3c1f03c7c",
+   "sc_sess_603da0c3a2182a9eb6400ac4",
+   0,
+   80889.324073,
+   "gw_frankfurt",
+   56,
+   14,
+   617,
+   0,
+   null
+  ]
+ ],
+ "name": "night.cfg",
+ "sha256": "9ca474ce0f95b7d9baaf748286e9344a3081a1410031de1f5c5a5727562af9c3"
+}

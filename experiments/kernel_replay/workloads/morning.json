@@ -1,0 +1,41 @@
+[
+ {
+  "session_id": "sc_sess_f9ca8ba84a63aa1cdb53706e",
+  "user_device": "gateway",
+  "cell": "cell",
+  "output_tokens": 1369,
+  "id": "sc_req_e2c26e5192371fd24d6bb53b",
+  "context_id": "sc_req_e2c26e5192371fd24d6bb53b",
+  "arrival_ns": 3579698000,
+  "input_tokens": 54485,
+  "input_bytes": 217940,
+  "output_bytes_per_token": 4,
+  "parent_context_id": null
+ },
+ {
+  "session_id": "sc_sess_601077f26479c9ef725130cf",
+  "user_device": "gateway",
+  "cell": "cell",
+  "output_tokens": 22,
+  "id": "sc_req_aebb847a05ecbbfaaa5c486a",
+  "context_id": "sc_req_aebb847a05ecbbfaaa5c486a",
+  "arrival_ns": 3911254000,
+  "input_tokens": 77,
+  "input_bytes": 308,
+  "output_bytes_per_token": 4,
+  "parent_context_id": null
+ },
+ {
+  "session_id": "sc_sess_a0988ada46d04f73530c4fa9",
+  "user_device": "gateway",
+  "cell": "cell",
+  "output_tokens": 7,
+  "id": "sc_req_bccb38c9fbe1232916b7edc8",
+  "context_id": "sc_req_bccb38c9fbe1232916b7edc8",
+  "arrival_ns": 10510793000,
+  "input_tokens": 2310,
+  "input_bytes": 9240,
+  "output_bytes_per_token": 4,
+  "parent_context_id": null
+ }
+]

@@ -1,0 +1,54 @@
+[
+ {
+  "session_id": "sc_sess_3fddd2d3d4dc38f8128dd45f",
+  "user_device": "gateway",
+  "cell": "cell",
+  "output_tokens": 146,
+  "id": "sc_req_b12dbc9acf8c91e507e7b9e5",
+  "context_id": "sc_req_b12dbc9acf8c91e507e7b9e5",
+  "arrival_ns": 8219544000,
+  "input_tokens": 740,
+  "input_bytes": 2960,
+  "output_bytes_per_token": 4,
+  "parent_context_id": null
+ },
+ {
+  "session_id": "sc_sess_8190ddf1065d0ffb29e8fe33",
+  "user_device": "gateway",
+  "cell": "cell",
+  "output_tokens": 243,
+  "id": "sc_req_1a000ca2384b65a0d23a2058",
+  "context_id": "sc_req_1a000ca2384b65a0d23a2058",
+  "arrival_ns": 8482685000,
+  "input_tokens": 5925,
+  "input_bytes": 23700,
+  "output_bytes_per_token": 4,
+  "parent_context_id": null
+ },
+ {
+  "session_id": "sc_sess_a0831c5b29830d2deabb9a19",
+  "user_device": "gateway",
+  "cell": "cell",
+  "output_tokens": 503,
+  "id": "sc_req_c5a45582256638737b8a8495",
+  "context_id": "sc_req_c5a45582256638737b8a8495",
+  "arrival_ns": 10382197000,
+  "input_tokens": 22154,
+  "input_bytes": 88616,
+  "output_bytes_per_token": 4,
+  "parent_context_id": null
+ },
+ {
+  "session_id": "sc_sess_603da0c3a2182a9eb6400ac4",
+  "user_device": "gateway",
+  "cell": "cell",
+  "output_tokens": 617,
+  "id": "sc_req_08a06a82bb288de3c1f03c7c",
+  "context_id": "sc_req_08a06a82bb288de3c1f03c7c",
+  "arrival_ns": 14324073000,
+  "input_tokens": 14,
+  "input_bytes": 56,
+  "output_bytes_per_token": 4,
+  "parent_context_id": null
+ }
+]

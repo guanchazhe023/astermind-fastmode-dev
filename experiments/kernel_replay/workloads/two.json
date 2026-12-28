@@ -1,0 +1,30 @@
+{
+ "anchor": 16080,
+ "warm": 5,
+ "trace": [
+  [
+   "sc_req_09fbc1977f09ce6ce17de5e1",
+   "sc_sess_296a1dbe89ee4d6be69b1f57",
+   4,
+   16080.0,
+   "gw_seoul",
+   80,
+   20,
+   15,
+   0,
+   null
+  ],
+  [
+   "sc_req_59c2ac060582fc36b23ae69d",
+   "sc_sess_fcc285cdd2c6ef59e80c93fd",
+   1,
+   16080.02,
+   "gw_bogota",
+   80,
+   20,
+   15,
+   0,
+   null
+  ]
+ ]
+}

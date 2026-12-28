@@ -1,0 +1,44 @@
+{
+ "hour": 4,
+ "minute": 28,
+ "original": [
+  [
+   "sc_req_e2c26e5192371fd24d6bb53b",
+   "sc_sess_f9ca8ba84a63aa1cdb53706e",
+   22,
+   16078.579698,
+   "gw_beijing",
+   217940,
+   54485,
+   1369,
+   54482,
+   "sc_req_17ada24f86a8a1b16d1a5675"
+  ],
+  [
+   "sc_req_aebb847a05ecbbfaaa5c486a",
+   "sc_sess_601077f26479c9ef725130cf",
+   0,
+   16078.911254,
+   "gw_jakarta",
+   308,
+   77,
+   22,
+   0,
+   null
+  ],
+  [
+   "sc_req_bccb38c9fbe1232916b7edc8",
+   "sc_sess_a0988ada46d04f73530c4fa9",
+   9,
+   16085.510793,
+   "gw_jakarta",
+   9240,
+   2310,
+   7,
+   2280,
+   "sc_req_a1a7ca7e1db6b2f73efc1aeb"
+  ]
+ ],
+ "name": "morning.cfg",
+ "sha256": "46891d766b7472a902031417d11a5cc14a0bcc8402003c5c3e191262bb75ebf6"
+}
