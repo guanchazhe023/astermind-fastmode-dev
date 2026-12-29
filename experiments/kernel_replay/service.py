@@ -40,6 +40,11 @@ def serve(mode, scope, independent):
             catalog = load(sys.argv[5], price)
         catalog["load_s"] = time.perf_counter() - t
 
+    preparation = mode == "ordered" and os.environ.get("GLM53_PREDICTION_PREP", "1") != "0"
+    if preparation:
+        from preparation import prepared_price
+
+        price = prepared_price(price)
 
     if mode == "ordered" and device.tp < 4:
         # Long prefill can select a kernel without schedule_metadata for
@@ -66,6 +71,7 @@ def serve(mode, scope, independent):
                 "init": time.perf_counter() - start,
                 "source": REV + ("+pp-q1" if dev_tree == PP_TREE else ""),
                 "tp": device.tp,
+                "prediction_preparation": preparation,
                 "native_routes": mode == "ordered" and device.fast_moe and native_sampler() is not None,
                 "exact_moe_cache": mode == "ordered" and device.fast_moe and not independent,
                 "interval_lru": False,
