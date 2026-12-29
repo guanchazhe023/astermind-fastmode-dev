@@ -19,7 +19,7 @@ AsterMind is an extensible system-level simulator for space computing. It evalua
 
 Developers can configure workloads and constellation scenarios to compare link establishment, routing, scheduling, and model deployment strategies under orbital operating constraints. This supports end-to-end performance evaluation and helps identify what limits serving performance.
 
-Set the scenario's `compute_mode` to `detail_mode` for per-batch reference simulation or `fast_mode` for accelerated replay. To use the Kernel tables in Fast, set each participating Cell's `kernel_table_file` and `kernel_table_policy` to the matching file and `family`. Cells without a table keep their existing Fast implementation. See the [execution guide](doc/detail-acceleration.md), [table builder guide](doc/offline-kernel-tables.md) and [offline runner](scripts/run_fast_offline.py).
+Set `compute_mode` to `detail_mode` for the existing reference or `fast_mode` for [Huangjinwen Decode](experiments/kernel_replay/README.md). This branch targets GLM-5.3 FP8 on H200 with vLLM 0.30 and SysPrism 8f3e0dc. The legacy Fast prediction switches and `kernel_table_file` cannot select a different predictor.
 
 <p align="center">
   <picture>

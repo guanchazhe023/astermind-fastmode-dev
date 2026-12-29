@@ -47,6 +47,10 @@ def _table_event_allocations(enabled):
 
 class Simulation:
     request_driver = None
+    # Only the offline validation harness supplies a reference or private
+    # trace sink. Process-wide environment flags must never change Detail.
+    _decode_reference = False
+    _decode_options = None
 
     def __init__(
         self,
@@ -119,6 +123,9 @@ class Simulation:
             if len(hints) == 1 and sizes[hints[0]] > 1:
                 hints.append(hints[0])
             self._graph_prompt_hints = tuple(hints)
+        self._decode_live = (cell_factory is None and config.compute_mode == "fast_mode"
+                             and self._decode_options is None)
+        self._indexed_decode = self._decode_live and not self._decode_reference
         self.root = activate(midlayer_root)
         from astermind.engine.compute.provenance import inputs
         self.native_inputs = inputs(self.root,config.cells)
@@ -131,7 +138,7 @@ class Simulation:
         )
         report("network")
         self.host = DeviceRuntimeHost(self.topology, config, self.physical)
-        if (self._graph_prompt_hints and config.compute_mode == "fast_mode"
+        if ((self._graph_prompt_hints or self._indexed_decode) and config.compute_mode == "fast_mode"
                 and not self.host.controller and not on_batch_complete and not network_factory
                 and not hasattr(self.host.net, "fast_device_index")
                 and not hasattr(self.host.net, "prepared_route_frames")):
@@ -165,7 +172,8 @@ class Simulation:
             for cell in config.cells
         }
         from astermind.engine.record_store import ClockRecords, CompressedRecords
-        log_type = (ClockRecords if self._graph_prompt_hints and config.compute_mode == "fast_mode"
+        log_type = (ClockRecords if (self._graph_prompt_hints or self._indexed_decode)
+                    and config.compute_mode == "fast_mode"
                     and not self.host.controller and not on_batch_complete else CompressedRecords)
         self.host.log = log_type()
         self.loop.events = log_type()
@@ -264,7 +272,8 @@ class Simulation:
             hardware_id=cell.hardware_id, max_model_len=cell.max_model_len,
             max_batched_tokens=cell.max_batched_tokens, max_requests=cell.max_requests,
             num_kv_blocks=cell.num_kv_blocks, kv_block_size_tokens=cell.kv_block_size_tokens,
-            scheduler_adapter=cell.scheduler_adapter, enable_prefix_caching=cell.prefix_caching,
+            scheduler_adapter="vllm_0_30" if self._decode_live else cell.scheduler_adapter,
+            enable_prefix_caching=cell.prefix_caching,
             enable_chunked_prefill=cell.enable_chunked_prefill,
             long_prefill_token_threshold=cell.long_prefill_token_threshold,
             enable_expert_parallel=cell.expert_parallel_enabled,
@@ -273,7 +282,9 @@ class Simulation:
             tensor_parallel_size=p.tp, pipeline_parallel_size=p.pp,
             data_parallel_size=p.dp, sequence_parallel_size=p.sp,
             deployment=cell.deployment, execution_mode=cell.execution_mode,
-            compute_mode=("midlayer" if cell.kernel_table_file else
+            decode_live=self._decode_live, decode_reference=self._decode_reference,
+            decode_options=self._decode_options,
+            compute_mode=("midlayer" if self._decode_live or cell.kernel_table_file else
                           cell.detail_prediction_method or self.config.executor_compute_mode),
             kernelplan_templates=bool(cell.kernel_table_file) or self.config.compute_mode in (
                 "kernelplan_mode", "kernel_lut_mode"),
@@ -716,7 +727,8 @@ class Simulation:
         if drain and self.config.compute_mode != "fast_mode":
             raise ValueError("drain requires a Fast workload")
         self._bind_cell_compute(paths)
-        if ((paths or self._graph_prompt_hints) and self.config.compute_mode == "fast_mode"
+        indexed_decode = self._indexed_decode and not self.host.controller
+        if ((paths or self._graph_prompt_hints or indexed_decode) and self.config.compute_mode == "fast_mode"
                 and not self.host._integer_keys and not self.host.controller and not self.host.now):
             # The heap's (time, priority, sequence) order is unchanged. Batch
             # replay with a strict table also schedules every public ISL event.
@@ -749,7 +761,7 @@ class Simulation:
         public_table = (self._graph_prompt_hints and not paths and not self.host.controller
                         and self.config.compute_mode == "fast_mode"
                         and not any(getattr(e, "_on_batch_complete", None) for e in self.executors.values()))
-        if public_table:
+        if public_table or indexed_decode:
             from .comm.event_runtime import RuntimeCommunication
             # Share only fixed routes, transfer descriptors and path budgets
             # within a physical frame. Keep both bandwidth domains and all
@@ -757,7 +769,7 @@ class Simulation:
             for comm in (self.network.communication_policy, *self.host.inference_networks.values()):
                 if type(comm) is RuntimeCommunication and comm.fast_frame is None:
                     comm.prepare_fast_frames(public_events=True)
-        with _table_event_allocations(public_table):
+        with _table_event_allocations(public_table or indexed_decode):
             if drain or (horizon_ns is None and not self.config.migrations):
                 self.host.run(stop_when=lambda: self._remaining_requests == 0 and not self.migrations._cleanup)
             else:

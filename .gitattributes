@@ -17,6 +17,7 @@ astermind/builder/orbit/data/stk_validation/*.json text eol=lf
 
 # These entry points run under Linux, including from Windows checkouts in WSL.
 scripts/*.sh text eol=lf
+experiments/kernel_replay/*.sh text eol=lf
 
 # Preserve whitespace markers in the colleague's recorded upstream patch.
 network_sim/docs/vendor_changes.patch -whitespace

@@ -1,6 +1,23 @@
-# 在 jiateng 中逐批回放 SysPrism dev
+# Fast Mode 与 Decode 回放
 
-新增的并行回放、PD 多副本、结构表和验证命令见 [并行实验](PARALLEL.md)。以下介绍原有的独立回放实验。通过这里的入口才启用，原来的 Detail、Fast 和表模式仍可用。实验没有修改 dev 或 vLLM 安装。AsterMind 负责调度和网络，单独的 CPU 子进程负责计算，避免两份 `src` 包互相覆盖。
+AsterMind 场景用 `compute_mode="fast_mode"` 进入 Huangjinwen 的 Decode 预测器。Detail 继续使用原来的计算流程。Fast 限 GLM-5.3 FP8、H200、vLLM 0.30、固定路由种子 20261225 和 SysPrism 8f3e0dc。旧的计算近似开关、内核表和环境变量 `ASTERMIND_PARALLEL`、`ASTERMIND_SYSPRISM_REPLAY` 不再选择预测器。
+
+配置下方环境并编译原生库后，可在仓库根目录运行两组小例子。输出文件必须尚不存在。
+
+```bash
+K=experiments/kernel_replay
+bash "$K/run.sh" fast_mode /tmp/tp2pp4.json --tp 2 --pp 4 --dp 1 --decode-tokens 5
+bash "$K/run.sh" fast_mode /tmp/tp8.json --tp 8 --dp 1 --decode-tokens 5
+```
+
+默认按实际 Rank 和通信波次执行。通过 `--config FILE` 传入场景，使用自动或 Batch 时间线。命令行场景的带宽域缺省为 global，可在场景中明确指定。原生 Python 调用还需设置 `ORBITServe_GLM53_MEMORY_PROJECTION` 指向本目录的 `projection.json`。可选的离线表由 `SYSPRISM_CATALOG`、`SYSPRISM_LENGTH_PRICES`、`SYSPRISM_EXPERT_CLASSES` 指定。EP 不读取 TP 的表。
+
+* 每个 Cell 的每个池只保留上一份通信布局。Rank 排列及归属、硬件、星内带宽、波次顺序、操作、字节数和分片相同时复用传输描述及依赖索引。每批重新绑定设备时间。
+* 每个节点维护待完成前驱数量。并行的跨星传输全部完成后才放行下一波。每次提交仍使用当前任务 ID，时间线保留原优先级和顺序。
+* 网络帧更新会使路径、容量和预算失效。共享链路仍逐次进入 ISLsim。独占链路的 `--private-trace` 实验按帧、PP 段和负载大小复用路径预算。
+* 查看 `cells.<id>.wave_plans.<pool>` 的 `builds` 和 `hits`。这是结构命中，不能当作 Batch 时延命中。`--reference` 仅用于同输入的全层验证。
+
+下文的 `--private-trace` 是静态 TP8、PP2/PP4 的请求轨迹实验选项，沿用相同的 Decode 计算方法。其网络假设和支持边界见[并行实验](PARALLEL.md)。
 
 ## 环境和首轮配对
 
@@ -10,6 +27,7 @@
 export PYTHON=/root/fast_roofline_1224/replayenv/bin/python
 export ORBITServe_VLLM030_SOURCE=/root/orbitserve-vllm030-source
 export SYSPRISM_SRC=/root/profile-8f3e0dc/dev
+export ORBITServe_GLM53_MEMORY_PROJECTION="$PWD/experiments/kernel_replay/projection.json"
 export PYTHONPATH="$PWD:$PWD/astermind/engine/compute/upstream:$ORBITServe_VLLM030_SOURCE"
 export VLLM_TARGET_DEVICE=cpu VLLM_PLUGINS='' VLLM_NO_USAGE_STATS=1
 export ORBITServe_VLLM030_PYTHON="$PYTHON" HF_HUB_OFFLINE=1
@@ -20,25 +38,18 @@ K=experiments/kernel_replay
 taskset -c 2 bash "$K/pair.sh" /tmp/new-sysprism-pair
 ```
 
-dev 需要原有的 `build/lru_sim.so`。新副本需先拉齐 LFS，再在其根目录中用 `mkdir -p build && gcc -O3 -shared -fPIC src/kernel/csrc/lru_sim.c -o build/lru_sim.so` 构建。实验入口核对五个目录中 3,675 个文件的内容，遇到错误版本时停止。甲乙两组使用同一场景，两个同时发出的请求经上行链路先后到达。输出 `profiles.csv`、`verified.json` 和每批明细。已有前缀不会覆盖。只测一个组合可用以下命令。
+dev 环境需要 `zstandard`、固定提交的 `third_party/protobridge` 子模块及其许可证，以及 `build/lru_sim.so`。新副本需先拉齐 LFS，再在其根目录中用 `mkdir -p build && gcc -O3 -shared -fPIC src/kernel/csrc/lru_sim.c -o build/lru_sim.so` 构建。实验入口核对五个目录中 3,675 个文件的内容，遇到错误版本时停止。甲乙两组使用同一场景，两个同时发出的请求经上行链路先后到达。输出 `profiles.csv`、`verified.json` 和每批明细。已有前缀不会覆盖。只测一个组合可用以下命令。
 
 ```bash
-bash "$K/run.sh" full out/ref --fresh-wire --repeat
-bash "$K/run.sh" compact out/native --scheduler native --workload "$K/workloads/cell105-4568.json"
-bash "$K/run.sh" ordered out/changed --scheduler burst --workload "$K/workloads/arrivals.json"
-bash "$K/run.sh" builtin out/ref.cfg fast out/stock
+bash "$K/run.sh" fast_mode --private-trace --reference out/ref --fresh-wire --repeat
+bash "$K/run.sh" fast_mode --private-trace out/native --scheduler native --workload "$K/workloads/cell105-4568.json"
+bash "$K/run.sh" fast_mode --private-trace out/changed --scheduler burst --workload "$K/workloads/arrivals.json"
 ```
 
 ## 可以分别开关的机制
 
 |选项|作用|
 |---|---|
-|`full`|基准。每批走原始 78 层 dev，拆出跨 Rank 通信，保留设备内复制，统一另算网络。|
-|`layers`|PP2 用 7 个、PP4 用 13 个代表层，按段区分首层、完整和共享索引。|
-|`compact-build`|PP2 用 3 个、PP4 用 5 个代表层，修正归一化、索引元数据和逐段专家路由。每批重建代表层。|
-|`compact`|增加在线 Decode 复用。原生预测一次后保留与长度无关的部分，每步重新计算索引、稀疏注意力和受路由影响的专家项。|
-|`chunks`|增加只有一条未结束 Prefill 且恰好填满 8,192 token 时的重绑。普通尾块和多个 Prefill 走在线代表层建图。|
-|`ordered`|在 chunks 上对完整分块按照 dev 关键路径顺序加价，避免乘法归约在 0.5 ps 附近跨过取整线。依旧只预测代表层。|
 |`--pp 2` 或 `--pp 4`|每段 TP8，固定每星一段，H200、FP8、DP1、EP1、无 MTP、同步、固定种子。|
 |`--scheduler native`|每个逻辑批调用 vLLM 0.30 原生调度并反馈，全新请求和变化边界始终由原生逻辑处理。默认开启。|
 |`--scheduler pages`、`incremental`|无前缀共享时，分别只增量维护页窗口，或进一步投影同一驻留页内的稳定 Decode 决策。|
@@ -50,8 +61,6 @@ bash "$K/run.sh" builtin out/ref.cfg fast out/stock
 |`--count-outputs`|仅限单 Cell 单请求、无前缀、burst、summary 和 first_then_rest。在授权区间内把只更新计数的回调合并。多 Cell 会改变引擎边界，已禁止。|
 |`--host-profile`|保存父进程 cProfile，显著干扰墙钟。可用 `--gc-burst` 申请原生离线 GC 策略，是否生效看 json 的 gc.active。|
 
-`three` 是保留的朴素三层反例。位置参数 `pages` 是近似延时反例，和 `--scheduler pages` 的页管理无关。两者均不用于推荐测量。其他中间消融包括逐次重新预测变化 Kernel 的 `delta`、精确状态复用 `state` 和 7/13 层的 `kernel`。
-
 ## 可选的精确 CPU 加速和最后一步离线构建
 
 ```bash
@@ -61,8 +70,8 @@ bash "$K/build_lru.sh" "$PWD/build/interval_lru.so"
 export SYSPRISM_EXPERT_DRAWS="$PWD/build/route.so"
 export SYSPRISM_INTERVAL_LRU="$PWD/build/interval_lru.so"
 bash "$K/run.sh" lru-check
-bash "$K/run.sh" catalog catalog/p2.json --pp 2 --widths all
-bash "$K/run.sh" catalog catalog/p4.json --pp 4 --widths all
+bash "$K/run.sh" catalog catalog/p2.json --pp 2 --project --widths all
+bash "$K/run.sh" catalog catalog/p4.json --pp 4 --project --widths all
 bash "$K/run.sh" sweep catalog/p2.json --pp 2 >out/sweep2.rows
 bash "$K/run.sh" verify-fixed --pp 2 >out/fixed2.rows
 bash "$K/run.sh" tiles >out/tiles.rows
@@ -75,7 +84,7 @@ bash "$K/run.sh" tiles >out/tiles.rows
 ```bash
 for pp in 2 4; do
   for area in east west central; do
-    taskset -c 2 bash "$K/run.sh" ordered "out/ord${pp}_$area" \
+    taskset -c 2 bash "$K/run.sh" fast_mode --private-trace "out/ord${pp}_$area" \
       --pp "$pp" --cells "$((32/pp))" --prefix-caching --delivery first_then_rest --summary \
       --horizon-seconds 7200 --workload "$K/workloads/geo/$area-30-60.json" \
       --scheduler burst --residency frontier --catalog "catalog/p$pp.json"

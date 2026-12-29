@@ -24,7 +24,7 @@ case "$mode" in
     case "$window" in 5-12|30-60) ;; *) exit 2;; esac
     mkdir -p "$(dirname "$target")"
     export SYSPRISM_LENGTH_PRICES="$base.lut" SYSPRISM_EXPERT_CLASSES="$base.classes"
-    run project "$target" --pp "$pp" --cells "$((32/pp))" --prefix-caching \
+    run fast_mode --private-trace "$target" --pp "$pp" --cells "$((32/pp))" --prefix-caching \
       --delivery first_then_rest --summary --no-trace --horizon-seconds 7200 \
       --workload "$here/workloads/geo/$region-$window.json" --catalog "$base.cat" \
       --scheduler burst --residency frontier --reuse-probe --local-single --interior-step

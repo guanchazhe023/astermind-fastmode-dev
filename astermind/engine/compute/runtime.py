@@ -147,6 +147,9 @@ class MidlayerCellConfig:
     graph_prompt_hints: tuple[int, ...] = ()
     isolated_isl_table_file: str | None = None
     isolated_isl_contract: str | None = None
+    decode_live: bool = False
+    decode_reference: bool = False
+    decode_options: str | None = None
 
 
 def _runtime_inputs(config, model, *, portable_fp8=False, fast_mode=False):
@@ -277,11 +280,10 @@ def create_midlayer_runtime(config: MidlayerCellConfig, *, with_scheduler: bool 
     if config.root.resolve() != loaded_root:
         raise ValueError("Cell root differs from the selected Mid-Layer source")
     model = load_model_config(config.root / config.model_file)
-    import os
-    projected = os.getenv("ASTERMIND_PARALLEL")
+    projected = config.decode_live
     if projected:
         from src.serving.workload.model_config import GLM_MOE_DSA_5_3_CONFIG_SHA256
-        if (projected not in ("project", "full") or not with_scheduler or config.compute_mode != "midlayer"
+        if (not with_scheduler or config.compute_mode != "midlayer"
                 or model.config_sha256 != GLM_MOE_DSA_5_3_CONFIG_SHA256
                 or config.data_parallel_size > 1 and not config.enable_expert_parallel
                 or model.model_id != "zai-org/GLM-5.3" or config.hardware_id != "nvidia_h200"

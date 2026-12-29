@@ -20,7 +20,7 @@ for sched in native burst;do
         mode=frontier
         export SYSPRISM_EXPERT_CLASSES="$p.classes" SYSPRISM_LENGTH_PRICES="$p.lut"
     fi
-    bash "$here/run.sh" project "$out-$sched" --pp "$pp" --cells "$((32/pp))" \
+    bash "$here/run.sh" fast_mode --private-trace "$out-$sched" --pp "$pp" --cells "$((32/pp))" \
       --prefix-caching --delivery first_then_rest --summary --no-trace --horizon-seconds 7200 \
       --workload "$here/workloads/geo/$area-5-12.json" --scheduler "$sched" --residency "$mode" --catalog "$p.cat"
 done
