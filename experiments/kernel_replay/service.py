@@ -11,6 +11,7 @@ from identity import REV, PP_TREE, check
 dev_tree = check(Path.cwd(), allow_pp=True)
 import adapter as a
 from device import Device, measured, split_network
+from moe_reuse import native_sampler
 
 
 def serve(mode, scope, independent):
@@ -46,6 +47,8 @@ def serve(mode, scope, independent):
         decode_price = price
         reference = Device(78, int(sys.argv[2]), int(sys.argv[3]), device.pp, tp=device.tp)
 
+        reference.independent_moe = independent
+
         def price(rows, i):
             if all(p == "decode" and q == 1 and h > 0 and d == 0 and lg == 1
                    for p, q, h, d, lg in rows):
@@ -63,7 +66,8 @@ def serve(mode, scope, independent):
                 "init": time.perf_counter() - start,
                 "source": REV + ("+pp-q1" if dev_tree == PP_TREE else ""),
                 "tp": device.tp,
-                "native_routes": False,
+                "native_routes": mode == "ordered" and device.fast_moe and native_sampler() is not None,
+                "exact_moe_cache": mode == "ordered" and device.fast_moe and not independent,
                 "interval_lru": False,
                 "checked_lru": False,
                 "tree": dev_tree,

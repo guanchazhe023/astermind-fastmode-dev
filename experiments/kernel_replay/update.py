@@ -10,6 +10,7 @@ from time import perf_counter
 from types import SimpleNamespace
 
 from device import kp, measured
+from moe_reuse import uniform_counts
 from src.serving.workload import runtime_inputs as ri
 
 
@@ -40,6 +41,18 @@ class Recipe:
             expert_rank_group=(rank,),
             expert_placement_strategy="linear",
         )
+        # Same group ID and seed as dev. The C path only implements the pinned
+        # uniform distribution. Small batches save little from crossing the ABI.
+        if (self.device.fast_moe and self.width >= 128
+                and rt.distribution == ri._UNIFORM_ROUTING_DISTRIBUTION
+                and rt.hot_expert_count is None and rt.hot_expert_weight is None):
+            prefix = (
+                f"midlayer:{ri._SEEDED_ROUTING_ALGORITHM}:{rt.source_id}:"
+                f"{rt.root_seed}:{gid}:{rt.distribution}:None:None:"
+            ).encode("utf-8")
+            counts = uniform_counts(prefix, self.width)
+            if counts is not None:
+                return counts
         return ri.seeded_expert_token_counts(
             self.width, 256, 8, source_id=rt.source_id, root_seed=rt.root_seed,
             moe_invocation_id=gid, distribution=rt.distribution,
@@ -152,6 +165,11 @@ class Recipe:
     def predict(self, spec):
         return kp.predict(spec, self.hw, "two_step")
 
+    def predict_expert(self, spec):
+        if not self.device.fast_moe or getattr(self.device, "independent_moe", False):
+            return self.predict(spec)
+        return self.device.expert_cache.predict(spec, self.predict)
+
     def attention(self, kv):
         # A recipe belongs to one immutable model/plan/hardware and exact
         # Decode width. The full ordered KV tuple binds every varying field.
@@ -213,7 +231,7 @@ class Recipe:
         return prices, calls
 
     def expert(self, call, flag, counts):
-        # No coarsened cache, single-request shortcut or external LRU.
+        # Rebind the current histogram before checking individual stage inputs.
         spec = call.kernel_spec
         attrs = dict(spec.attributes, tokens_per_expert=counts, local_tokens_per_expert=counts)
         rebound = SimpleNamespace(
@@ -221,7 +239,7 @@ class Recipe:
             call_id=getattr(call, "call_id", "dev-routed"),
         )
         return kp._predict_bound_fp8_source_call(
-            rebound, self.predict, shared_expert_quantizer_in_flight=flag
+            rebound, self.predict_expert, shared_expert_quantizer_in_flight=flag
         ).t_total_s
 
     def update(self, rows, seq, check=False):

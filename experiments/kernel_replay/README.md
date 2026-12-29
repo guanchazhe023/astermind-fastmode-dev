@@ -15,7 +15,7 @@ for tree in astermind/engine/compute/upstream "$SYSPRISM_SRC"; do
     (cd "$tree" && mkdir -p build && cc -O3 -fPIC -shared -o build/lru_sim.so src/kernel/csrc/lru_sim.c)
 done
 "$PYTHON" -m astermind.engine.comm.flow_allocator
-"$PYTHON" -B -m unittest experiments.kernel_replay.test_replay
+"$PYTHON" -B -m unittest experiments.kernel_replay.test_replay experiments.kernel_replay.test_moe_reuse
 export GLM53_CATALOG_DIR="$(mktemp -d)"
 out="$(mktemp -d)"
 for pp in 2 4; do
@@ -30,6 +30,22 @@ done
 ```
 
 four.json 包含 4 条合成请求，覆盖 Prefill、Mixed、完整分块、尾块及 Decode。另可用 arrivals.json 检查短间隔到达，或用 interrupt.json 加 --prefix-caching --summary --delivery first_then_rest 检查 KV 页边界。要预生成宽度 1 至 64，改用 --widths all。模型、源码、硬件、并行布局或 KV 几何变化后需要重新生成。默认表目录为仓库根目录下的 catalog。未命中的形状在线构建。TP1 和 TP2 的非 Decode 用完整 78 层时间线。
+
+## MoE 加速与对照
+
+`batch.sh` 默认在每个 Batch 用当前步号和 TP 布局生成 Rank 0 的专家计数，所有 PP 段共用它。下一批重新采样，即使请求和 Batch Size 没变。切到 `--expert-scope stage` 时，各段仍用自己的 Rank。两种路由都支持以下加速，完整 78 层的 `strict.sh` 保持原样。
+
+- 对至少 128 个 Token 的均匀路由，用 C 按 dev 的种子、组 ID、Token 序号和抽样顺序统计专家负载。每个 Token 从 256 个专家中无放回选 8 个。较小输入及非均匀分布走 dev。Linux 需要 C 编译器和 OpenSSL 开发文件（如 libssl-dev），编译或加载失败会告警并回到 Python。查看 .worker 中的 native_routes 可确认本地实现是否就绪。
+- 同一个计算设备实例内，FP8 量化、填充、激活和求和各保留最近 4 个不同输入的结果。命中要求完整 KernelSpec 相等，包括形状、数据类型、启动配置、属性和内存上下文。W1、W2 和依赖分布的对齐操作仍由 dev 求价。Attention 不经过该缓存。用 --independent-moe 做逐段对照时同时禁用子 Kernel 缓存。
+- 切换版本请重新生成离线目录。TP1、TP2 建表时省略 --chunk-widths，非默认布局需传入对应的 --block-count。两项优化均适用于当前回放支持的 TP/PP，仍限定 H200、DP1、EP1。
+
+以下命令用相同离线目录验证开关前后的逐批结果。先按上节准备环境和目录。
+
+```bash
+GLM53_MOE_FAST=0 bash "$K/batch.sh" 8 2 "$out/before" --workload "$K/workloads/four.json"
+GLM53_MOE_FAST=1 bash "$K/batch.sh" 8 2 "$out/after" --workload "$K/workloads/four.json"
+"$PYTHON" "$K/review.py" "$out/before" "$out/after"
+```
 
 ## 如何解释结果
 
