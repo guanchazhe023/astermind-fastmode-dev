@@ -45,6 +45,16 @@ def _table_event_allocations(enabled):
             gc.set_threshold(*previous)
 
 
+def _sysprism_fast(config, cell):
+    """Default Fast predictor. Explicit tables and legacy timing shortcuts own their plans."""
+    return (config.compute_mode == "fast_mode"
+            and not cell.kernel_table_file and cell.fast_roofline is None
+            and cell.fast_glm_dsa_score is None
+            and not (config.fast_decode_reuse_window or config.fast_decode_table
+                     or config.fast_prefill_reuse or config.fast_approximate_decode
+                     or config.fast_approximate_prefill))
+
+
 class Simulation:
     request_driver = None
     gateway_reports = None
@@ -260,6 +270,10 @@ class Simulation:
         from astermind.engine.compute.deployment import validate_cell_deployment
 
         p = cell.parallel
+        dev = _sysprism_fast(self.config, cell)
+        # Keep Fast's auto scheduler defaults even though the adapter consumes
+        # the same native Two-step inputs as the UniSim reference.
+        auto = dev and cell.scheduler_adapter == "auto"
         contract = None
         if cell.isolated_isl_table_file:
             from astermind.engine.comm.isolated_table import network_contract
@@ -269,8 +283,10 @@ class Simulation:
             hardware_id=cell.hardware_id, max_model_len=cell.max_model_len,
             max_batched_tokens=cell.max_batched_tokens, max_requests=cell.max_requests,
             num_kv_blocks=cell.num_kv_blocks, kv_block_size_tokens=cell.kv_block_size_tokens,
-            scheduler_adapter=cell.scheduler_adapter, enable_prefix_caching=cell.prefix_caching,
-            enable_chunked_prefill=cell.enable_chunked_prefill,
+            scheduler_adapter="vllm_0_30" if auto else cell.scheduler_adapter,
+            enable_prefix_caching=cell.prefix_caching,
+            enable_chunked_prefill=(True if auto and p.dp == 1 and cell.enable_chunked_prefill is None
+                                    else cell.enable_chunked_prefill),
             long_prefill_token_threshold=cell.long_prefill_token_threshold,
             enable_expert_parallel=cell.expert_parallel_enabled,
             expert_routing_seed=cell.expert_routing_seed, host_launch_profile_file=cell.host_launch_profile,
@@ -278,8 +294,8 @@ class Simulation:
             tensor_parallel_size=p.tp, pipeline_parallel_size=p.pp,
             data_parallel_size=p.dp, sequence_parallel_size=p.sp,
             deployment=cell.deployment, execution_mode=cell.execution_mode,
-            sysprism_detail=self.config.compute_mode in ("detail_mode", "midlayer", "roofline"),
-            compute_mode=("midlayer" if cell.kernel_table_file else
+            sysprism_detail=dev,
+            compute_mode=("midlayer" if dev or cell.kernel_table_file else
                           cell.detail_prediction_method or self.config.executor_compute_mode),
             kernelplan_templates=bool(cell.kernel_table_file) or self.config.compute_mode in (
                 "kernelplan_mode", "kernel_lut_mode"),
@@ -719,15 +735,15 @@ class Simulation:
             elif self.config.compute_placement == "cell":
                 raise ValueError("Cell compute requires a colocated native scheduler")
 
-    def _detail_measurement(self):
-        if self.config.compute_mode not in ("detail_mode", "midlayer", "roofline"):
+    def _fast_measurement(self):
+        if self.config.compute_mode != "fast_mode":
             return {}
         backends = {}
         for key, cell in self.cells.items():
             bridge = getattr(getattr(cell, "execution", None), "sysprism_detail", None)
             if bridge is not None:
                 backends[key] = dict(bridge.stats, reasons=dict(bridge.stats["reasons"]))
-        return {"detail_backends": backends} if backends else {}
+        return {"fast_backends": backends} if backends else {}
 
     def _table_measurement(self):
         configured = [c for c in self.config.cells if getattr(c, "kernel_table_file", None)]
@@ -814,6 +830,8 @@ class Simulation:
         public_table = (self._graph_prompt_hints and not paths and not self.host.controller
                         and self.config.compute_mode == "fast_mode"
                         and not any(getattr(e, "_on_batch_complete", None) for e in self.executors.values()))
+        # RequestDriver prepares the live route cache for Fast requests.
+        sysprism_requests = bool(paths) and self.request_driver.sysprism_requests
         if public_table:
             from .comm.event_runtime import RuntimeCommunication
             # Share only fixed routes, transfer descriptors and path budgets
@@ -822,7 +840,7 @@ class Simulation:
             for comm in (self.network.communication_policy, *self.host.inference_networks.values()):
                 if type(comm) is RuntimeCommunication and comm.fast_frame is None:
                     comm.prepare_fast_frames(public_events=True)
-        with _table_event_allocations(public_table):
+        with _table_event_allocations(public_table or sysprism_requests):
             if drain or (horizon_ns is None and not self.config.migrations):
                 self.host.run(stop_when=lambda: self._remaining_requests == 0 and not self.migrations._cleanup)
             else:
@@ -875,7 +893,7 @@ class Simulation:
             "environment": self.topology.environment_report,
             "final_positions_itrs_km": self.positions,
             "measurement": {
-                **self._detail_measurement(),
+                **self._fast_measurement(),
                 **self._table_measurement(),
                 "timeline_granularity": "request" if self.request_driver else "batch",
                 "isl_scope": "cell" if self.host.cell_isl else "global",

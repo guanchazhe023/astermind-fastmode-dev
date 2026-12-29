@@ -4,10 +4,35 @@
 
 | 入口 | 用途 | Cell 配置 |
 |---|---|---|
-| `detail_mode` | 逐批构建执行计划，生成对照结果 | 省略 Kernel 表，默认使用 Midlayer 预测 |
-| `fast_mode` | 加速回放 | 配置 `kernel_table_file` 即可使用离线表。未配置表的 Cell 仍使用原有 Fast 路径 |
+| `detail_mode` | 用原版 UniSim 生成对照结果 | 省略 Kernel 表，默认使用 Midlayer 预测 |
+| `fast_mode` | 加速回放 | 默认使用 SysPrism dev Two-step，显式配置 `kernel_table_file` 时沿用离线表 |
 
 带表 Fast 的配置与覆盖检查见[离线建表指南](offline-kernel-tables.md)。调度和连续 Decode 的条件见[实现说明](fast-runtime-plan.md)和[验证记录](fast-decode-validation.md)。主程序维护的会话信息见[KV 目录与迁移](engine-kv-decode-table.md)。
+
+## SysPrism Fast
+
+`compute_mode="detail_mode"` 直接使用仓库中原有的 UniSim（`compute/upstream`），不创建 SysPrism 上下文。旧的 `midlayer` 和未填模式也保持参考路径。
+
+`compute_mode="fast_mode"` 默认接入 [SysPrism dev 8f3e0dc](https://github.com/Popuffu/midlayer_hw_model/tree/8f3e0dcb44fe2b7f92a9d9f563b84b6c2242a30a)，以 Two-step 预测。安装后运行 `python -m astermind.common.build_native` 编译本地运行库。切换到 Fast 时省略场景和 Cell 上的 `detail_prediction_method`。
+
+### 运行方式
+
+- 每个 Cell 独立维护预测上下文。vLLM 负责调度、KV 管理和回写。GLM 普通流水线的纯 Decode 在每个请求调度一个 Token 且结构相符时复用记录，重新绑定当前 KV、Token 和专家路由。结构不匹配时重新构图。
+- 在请求级 DP1 同部署路径上，星内批次直接使用 SysPrism 的设备时间线。跨星批次复用依赖和资源约束，重新读取当前 Kernel 时长及通信量，通过轻量事件队列逐步执行。ISLsim 使用当前链路状态分配带宽。批次级回放仍提供完整记录。
+- Fast 默认使用 `fast_isl_scope="cell"` 的独立推理带宽域。与迁移前的 Detail 做全局竞争对照时，使用 `fast_isl_scope="global"` 并固定相同的调度器、KV 配置、输出方式和输入。
+- 新版缺少设备实现或不支持某批输入时，该批交给 UniSim 处理，不自动切换到 Roofline。两边都不支持时仍会报错。结果的 `measurement.fast_backends[Cell ID]` 包含 `commit`、`sysprism_batches`、`legacy_batches` 和 `reasons`。这些是预测批数，完成请求数需从请求结果读取。
+- 为兼容已有实验，显式指定 `kernel_table_file`、`fast_roofline` 或 `fast_glm_dsa_score` 的 Cell 继续使用原专用路径。场景启用旧的 `fast_decode_reuse_window`、`fast_decode_table`、`fast_prefill_reuse`、`fast_approximate_decode` 或 `fast_approximate_prefill` 时保留旧 Fast 执行逻辑。这些路径不会产生新版后端计数。
+
+### 模式切换验证
+
+使用 H200、vLLM 0.30、单 Cell 请求级时间线，每组运行 10 批。比较逐批完成时刻、跨星发送顺序和参数、请求结果与完成记录。Detail 对照接入前的 `e676ab7`。Fast 对照迁移前包含 GLM 流水线复用和轻量队列的本地 dev 版本。
+
+| 配置 | Detail 对照 | Fast 对照 | SysPrism / UniSim 回退 |
+|---|---|---|---|
+| GLM-5.3，4 星 TP2 × PP4，输入 39，输出 10 | 一致 | 一致 | 9 / 1，首批 Gather 缺少设备实现 |
+| Qwen3-8B，2 星 TP2 × PP2，输入 21、22，输出 10、7 | 一致 | 一致 | 10 / 0 |
+
+两种 Fast 带宽域在上述短测里得到相同结果。存在其他竞争流时，两种带宽域可能产生不同的时间线。
 
 ## 单进程运行
 

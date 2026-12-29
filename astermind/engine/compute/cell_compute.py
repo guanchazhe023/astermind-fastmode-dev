@@ -145,7 +145,8 @@ class DetailCompute:
             bound = self.table_graphs.lookup(step, lengths)
             if bound is not None:
                 return bound
-        plan = prepare_scheduled_step(self.execution, step, lengths, owners=self.owners)
+        plan = prepare_scheduled_step(self.execution, step, lengths, owners=self.owners,
+                                      request_only=bool(local))
         if isinstance(plan, TimedPlan):
             return plan
         if local and self.table_graphs is not None:

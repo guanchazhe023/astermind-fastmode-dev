@@ -4712,6 +4712,26 @@ class ForwardPipelineGroup:
         self.tensor_roles = tensor_roles + additional
         self._previous = {trace.rank: None for trace in traces}
 
+    def persistent_row_binding(self, local_graphs, allocation_ids):
+        return _PersistentRowBinding.compile(self, local_graphs, allocation_ids)
+
+    def with_stage_traces(self, traces, reductions):
+        """Keep stage-local collective metadata attached to the current rank frames."""
+        bound = copy(self)
+        bound.traces = traces
+        by_rank = {trace.rank: trace for trace in traces}
+        stages = []
+        for stage in self.collective_groups:
+            group = copy(stage)
+            group.traces = tuple(by_rank[trace.rank] for trace in stage.traces)
+            group._contracts = dict(stage._contracts)
+            for name in reductions.keys() & group._contracts.keys():
+                group._contracts[name] = group._contracts[name].with_updates(
+                    {}, {"moe_invocation_id": reductions[name]})
+            stages.append(group)
+        bound.collective_groups = tuple(stages)
+        return bound
+
     @staticmethod
     def _span_writers(source, span, writer):
         """Find the actual row writes, including mixed phases and disjoint relay copies.
@@ -6248,16 +6268,24 @@ class ForwardCollectiveGroup:
         return graph
 
     def persistent_row_binding(self, local_graphs, allocation_ids):
+        return _PersistentRowBinding.compile(self, local_graphs, allocation_ids)
+
+
+class _PersistentRowBinding:
+    """Run-local graph and current storage for a recorded collective or pipeline."""
+
+    @staticmethod
+    def compile(source, local_graphs, allocation_ids):
         """Prepare whole persistent matrices for a variable leading dimension.
 
         A recording with an alias or slice needs the full view binder.
         Check that other allocations and activation lifetimes are independent.
         """
-        if type(self) is not ForwardCollectiveGroup or self._recorded_graph is None:
+        if type(source) not in (ForwardCollectiveGroup, ForwardPipelineGroup) or source._recorded_graph is None:
             return None
         local_graphs = tuple(local_graphs)
         records = []
-        for trace, graph, names in zip(self.traces, local_graphs, allocation_ids, strict=True):
+        for trace, graph, names in zip(source.traces, local_graphs, allocation_ids, strict=True):
             if (type(trace) is not ForwardTrace or type(trace._allocations) is not MappingProxyType
                     or type(trace._views) is not MappingProxyType or type(trace._events) is not tuple
                     or type(trace._persistent_ids) is not frozenset or trace._recorded_graph is None
@@ -6281,11 +6309,7 @@ class ForwardCollectiveGroup:
                     return None
             activations = None if _rank_activation_table(trace) is not None else trace.activation_allocations
             records.append((trace, names, activations))
-        return _PersistentRowBinding(self, local_graphs, tuple(records))
-
-
-class _PersistentRowBinding:
-    """Run-local graph and current storage for a recorded collective."""
+        return _PersistentRowBinding(source, local_graphs, tuple(records))
 
     def __init__(self, source, local_graphs, records):
         self.source = source
@@ -6318,8 +6342,15 @@ class _PersistentRowBinding:
 
     def bind(self, updates, rows, *, reductions, alternate=None):
         storage = self._resize(rows, alternate)
-        collectives = tuple((name, tuple(self.source._submissions[name][trace.rank]
-            for trace in self.source.traces), invocation) for name, invocation in reductions.items())
+        if isinstance(self.source, ForwardPipelineGroup):
+            # A reduction belongs only to its stage. Wire edges live in the joined graph.
+            submissions = {name: ports for group in self.source.collective_groups
+                for name, ports in group._submissions.items() if name in reductions}
+            collectives = tuple((name, tuple(submissions[name].get(trace.rank)
+                for trace in self.source.traces), invocation) for name, invocation in reductions.items())
+        else:
+            collectives = tuple((name, tuple(self.source._submissions[name][trace.rank]
+                for trace in self.source.traces), invocation) for name, invocation in reductions.items())
         graph, locals_ = self.source.graph.bind_rank_parameters(self.local_graphs, updates, collectives=collectives)
         traces = []
         for (template, _, activations), local, arenas in zip(self.records, locals_, storage, strict=True):
@@ -6331,6 +6362,10 @@ class _PersistentRowBinding:
             trace._nodes = local.nodes_by_id
             trace._recorded_graph = (trace._nodes, local)
             traces.append(trace)
+        if isinstance(self.source, ForwardPipelineGroup):
+            result = self.source.with_stage_traces(tuple(traces), reductions)
+            result._recorded_graph = graph
+            return result
         result = copy(self.source)
         result.traces = tuple(traces)
         if reductions:
@@ -6348,7 +6383,7 @@ def recorded_source_graph(source):
     and validates its complete graph after launch and attention rewrites.
     Wrappers own their extra work and do not inherit a model receipt.
     """
-    if not isinstance(source, (ForwardTrace, ForwardCollectiveGroup, ForwardActivationGroup)) or source._recorded_graph is None:
+    if not isinstance(source, (ForwardTrace, ForwardCollectiveGroup, ForwardActivationGroup, ForwardPipelineGroup)) or source._recorded_graph is None:
         return None
     return source.graph
 

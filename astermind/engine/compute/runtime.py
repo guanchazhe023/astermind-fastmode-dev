@@ -34,11 +34,11 @@ _SOURCE_INPUTS = "embedding_token_ids" in _STEP_PARAMETERS
 _HAS_PLAN_BUILDER = hasattr(ServingExecutionContext, "prepare_step")
 
 
-def prepare_scheduled_step(execution, step, source_prompt_lengths, *, table_source=False, owners=None):
+def prepare_scheduled_step(execution, step, source_prompt_lengths, *, table_source=False, owners=None, request_only=False):
     """Adapt the Scheduler batch to the dev plan builder."""
     detail = getattr(execution, "sysprism_detail", None)
     if detail is not None and owners is not None and not table_source:
-        timed = detail.predict(execution, step, source_prompt_lengths, owners)
+        timed = detail.predict(execution, step, source_prompt_lengths, owners, request_only=request_only)
         if timed is not None:
             return timed
     templates = getattr(execution, "kernelplan_templates", None)
@@ -152,6 +152,8 @@ class MidlayerCellConfig:
     graph_prompt_hints: tuple[int, ...] = ()
     isolated_isl_table_file: str | None = None
     isolated_isl_contract: str | None = None
+    # Internal dev predictor switch. Public Fast selects this on a native
+    # midlayer configuration. Public Detail always leaves it off.
     sysprism_detail: bool = False
 
 

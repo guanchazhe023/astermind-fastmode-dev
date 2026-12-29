@@ -60,6 +60,9 @@ class RequestDriver:
         self.group_outputs = False
         self.summary = getattr(sim, "_fast_summary", None)
         self.pending_inputs = Counter()
+        self.sysprism_requests = any(
+            getattr(getattr(cell, "execution", None), "sysprism_detail", None) is not None
+            for cell in sim.cells.values())
         self.lookahead = (sim.config.compute_mode == "fast_mode" and len(sim.cells) > 1
                           and getattr(sim.config, "fast_cell_lookahead", False)
                           and getattr(sim.config, "fast_isl_scope", "cell") == "cell")
@@ -84,11 +87,12 @@ class RequestDriver:
                                   and self.host.log.discard_rows and "_output" not in vars(sim))
             policy = sim.network.communication_policy
             if type(policy) is RuntimeCommunication:
-                policy.prepare_fast_frames()
+                # Keep live link allocation and public event ordering for SysPrism.
+                policy.prepare_fast_frames(public_events=self.sysprism_requests)
                 if policy.shared_bandwidth and getattr(sim.config, "fast_isl_scope", "cell") == "cell":
                     from .compute.fast_mode.cell_isl import CellFrames
                     self.cell_frames = CellFrames(policy, sim.cells)
-                elif policy.shared_bandwidth and self.host._integer_keys:
+                elif not self.sysprism_requests and policy.shared_bandwidth and self.host._integer_keys:
                     from .compute.fast_mode.idle_windows import IdleWindows
                     from .compute.fast_mode.wave_windows import WaveWindows
                     self.idle_windows = IdleWindows(policy)

@@ -2,6 +2,7 @@
 from dataclasses import asdict, replace
 from astermind.engine.clock import Time
 from astermind.engine.compute.executor_base import NetworkBatchExecutor
+from astermind.engine.compute.detail_schedule import RequestPlan
 from astermind.engine.compute.cell_compute import TimedPlan, predict_device_plan
 from astermind.engine.comm.operator import CommunicationOperator
 from astermind.engine.comm.native_intra import clear_native_contexts
@@ -194,7 +195,9 @@ class RuntimeBatchExecutor(NetworkBatchExecutor):
             from .fast_mode.live import LiveSchedule
             if isinstance(plan.logical, LiveSchedule):
                 live = plan.logical
-        if (self.fast_summary and native) or live is not None:
+        if isinstance(plan, RequestPlan) and not native:
+            live = plan.logical
+        if ((self.fast_summary or isinstance(plan, RequestPlan)) and native) or live is not None:
             # Private request workers discard per-call records. No global
             # time advance until the usual completion event actually fires.
             def complete_local():
@@ -204,9 +207,11 @@ class RuntimeBatchExecutor(NetworkBatchExecutor):
                 clear_native_contexts(getattr(self.comm, 'network', None), self.cell_id,
                                       f'{self.cell_id}/{pool_name}/{step_id}/')
                 self._active.remove(pool_name)
-                self._publish_completed_batch(dict(step_id=step_id, pool_name=pool_name,
-                                                   cell_id=self.cell_id, status="completed",
-                                                   native_batch_duration_s=native.get("duration")), on_complete)
+                record = dict(step_id=step_id, pool_name=pool_name, cell_id=self.cell_id,
+                              native_batch_duration_s=native.get("duration"))
+                if not isinstance(plan, RequestPlan):
+                    record["status"] = "completed"
+                self._publish_completed_batch(record, on_complete)
                 if self._on_batch_boundary:
                     self._on_batch_boundary()
                 if on_next_batch:

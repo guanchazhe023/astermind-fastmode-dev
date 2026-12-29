@@ -5,9 +5,10 @@ require the complete sum before taking different row intervals. Both
 paths use the original flattened TP wire lanes and receiver buffers.
 """
 
+from .._reuse import bound_source
 from .expert_execution import source_trace
 from .traced_forward import ForwardCollectiveGroup, ForwardPipelineGroup, ForwardTrace
-from .traced_models import (DeepseekV32Model, _glm_source_weight_dtype, _plain_greedy_target,
+from .traced_models import (_DENSE_METADATA_SOURCE_CONTRACT, _GLMDecodeSourceProgram, DeepseekV32Model, _glm_source_weight_dtype, _plain_greedy_target,
     _latent_group, _source_expert_resolutions, _run_vllm030_pipeline_stages, _glm_fresh_dense_prefill_without_topk,
     _glm_eager_target_embedding, _glm_dsa_pages, _vllm030_fused_embedding)
 from .traced_operators import _dsa_source_phase
@@ -103,6 +104,29 @@ def trace_glm_pipeline_forward(model, step, pool, expert_routing, *, input_ids, 
             prefill_attention_source=prefill_attention_source, model_input_order=order, indexer_max_logits_mb=indexer_max_logits_mb,
             source_program_cache=source_program_cache, cache_dtype=cache_dtype, packed_index_capacity=packed_index_capacity,
             cuda_graph_execution=cuda_graph_execution, cuda_graph_max_num_seqs=cuda_graph_max_num_seqs)
+    # Same Q1 program as the non-pipelined source. Only the stage partition,
+    # TP collectives and inter-stage ports are fixed. Routes are resolved afresh.
+    invocations = tuple(f"{step.step_id}:layer-{layer}:moe" for layer in range(model.num_hidden_layers))
+    resolutions = _source_expert_resolutions(model, step, pool, expert_routing, invocations, rows)
+    dsa_pages = (_glm_dsa_pages(step, pool, phases, prefill_attention_source, source_max_model_len, indexer_max_logits_mb)
+        if cache_dtype == "bf16" and not mnnvl_fused_allreduce else None)
+    reusable = (ordinary_parallel and source_program_cache is not None
+        and config.sequence_parallel_size == config.decode_context_parallel_size == 1
+        and not config.independent_expert_axis and not mnnvl_fused_allreduce
+        and packed_index_capacity is None and cuda_graph_execution is None
+        and all(r.phase == "decode" and r.scheduled_tokens == 1 for r in step.requests)
+        and phases == ("decode",) * len(phases) and _DENSE_METADATA_SOURCE_CONTRACT.unchanged())
+    if reusable:
+        key = ("glm-pp-q1-source-v1", model, id(pool), q_lens, source_profile, selection_source,
+            prefill_attention_source, source_max_model_len, max_batched_tokens, workspace_initial_capacity_bytes,
+            target_sampling_source, cache_dtype, dsa_pages)
+        program = source_program_cache.lookup(key)
+        if program is not None:
+            bound = program.bind_decode_rows(input_ids=input_ids, ordering=order, kv_lens=kv_lens,
+                capacity=cache_capacity_tokens, resolutions=resolutions, invocation_ids=invocations,
+                loop_resolutions=None, loop_invocations=None, requests=step.requests)
+            return bound_source(bound)
+
     stages = tuple(tuple(source_trace(rank=rank, namespace=f"{step.step_id}:rank-{rank}")
         for rank in pool.physical_ranks_for_pipeline_stage(stage)) for stage in stage_ids)
     groups = tuple(_latent_group(traces, f"{step.step_id}:stage-{stage}", pool, step,
@@ -116,11 +140,7 @@ def trace_glm_pipeline_forward(model, step, pool, expert_routing, *, input_ids, 
         "runner_intermediate_copy_source": "vllm_0_30_gpu_model_runner_sync_and_gather_intermediate_tensors",
         "normal_capacity_accepted": False, "actual_provider_bound": False}
     reduce, gather = (pool.collective_for("all_reduce"), pool.collective_for("all_gather")) if tp > 1 else (None, None)
-    invocations = tuple(f"{step.step_id}:layer-{layer}:moe" for layer in range(model.num_hidden_layers))
     fused_embedding = _vllm030_fused_embedding(pool)
-    resolutions = _source_expert_resolutions(model, step, pool, expert_routing, invocations, rows)
-    dsa_pages = (_glm_dsa_pages(step, pool, phases, prefill_attention_source, source_max_model_len, indexer_max_logits_mb)
-        if cache_dtype == "bf16" and not mnnvl_fused_allreduce else None)
 
     def run_stage(trace, stage, incoming):
         network = DeepseekV32Model(trace, model, pool.name, groups[stage] if groups else None, reduce, token_ids=input_ids,
@@ -163,6 +183,11 @@ def trace_glm_pipeline_forward(model, step, pool, expert_routing, *, input_ids, 
                         "glm_parallel_source": True, "source_projection_only": True,
                         "model_execution_version": "vllm_0_30_0", "model_source_profile": source_profile,
                         "source_pipeline_stage": stage, "pipeline_layer_partition": partition})
+    if reusable:
+        program = _GLMDecodeSourceProgram(pipeline, model, pool)
+        program.compile_decode_rows()
+        source_program_cache.store_structure(key, program)
+        return program.snapshot()
     return pipeline
 
 

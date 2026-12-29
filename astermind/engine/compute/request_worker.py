@@ -177,7 +177,12 @@ class RequestWorker(ServingScheduler):
                 control._table_changed_runs = changed_runs
         net = compute.network
         net.request_mode = True
-        loop = LocalQueue()
+        self.sysprism = getattr(compute.execution, "sysprism_detail", None) is not None
+        if self.sysprism and compute.config.compute_mode == "midlayer":
+            from .detail_schedule import DetailQueue
+            loop = DetailQueue()
+        else:
+            loop = LocalQueue()
         self.transport = LocalCommunication(net, loop)
         self.transport.relay = None
         executor = RuntimeBatchExecutor(net.cell_id, loop, self.transport, net.placements,
@@ -264,7 +269,8 @@ class RequestWorker(ServingScheduler):
     def _batch(self, record):
         if record.get("status") != "failed":
             self.counts["batches"] += 1
-            self.counts["fast" if self.batch_executor.fast_summary else "detail"] += 1
+            fast = self.batch_executor.fast_summary or self.sysprism
+            self.counts["fast" if fast else "detail"] += 1
 
     def _step(self, step):
         self.audit_device()

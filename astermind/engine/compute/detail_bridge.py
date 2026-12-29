@@ -1,4 +1,4 @@
-"""Use the pinned SysPrism forward in Detail, retaining AsterMind's scheduler and ISL clock."""
+"""Use the pinned SysPrism forward in Fast, retaining AsterMind's scheduler and ISL clock."""
 from dataclasses import fields, is_dataclass, replace
 from enum import Enum
 from importlib import import_module
@@ -57,7 +57,10 @@ def _transfer(src):
     return PhysicalTransferConfig(**attrs)
 
 
-def _timed_plan(result, owners, schedule, ctx):
+def _timed_plan(result, owners, schedule, ctx, request_bridge=None):
+    if request_bridge is not None:
+        from .detail_schedule import request_plan
+        return request_plan(result, owners, request_bridge, _transfer)
     from src.kernel.kernel_spec import KernelKind
     from .sysprism.src.serving.kernel_lowering.execution_timeline import (
         _logical_schedule, _plan_schedule_inputs, call_reserved_resource_ids,
@@ -107,6 +110,7 @@ class DetailBridge:
         self.options = plan_options
         self.context = None
         self.disabled = None
+        self.request_layout = None
         self.stats = dict(commit=COMMIT, sysprism_batches=0, legacy_batches=0, reasons={})
 
     def _create(self, old):
@@ -166,7 +170,7 @@ class DetailBridge:
             reason = "other unsupported inputs"
         reasons[reason] = reasons.get(reason, 0) + 1
 
-    def predict(self, old, step, lengths, owners):
+    def predict(self, old, step, lengths, owners, *, request_only=False):
         if self.disabled:
             return self._legacy(self.disabled)
         if self.context is None:
@@ -194,7 +198,9 @@ class DetailBridge:
                 ctx._runtime_by_pool[pool] = replace(original, symbolic_source_prompt_lengths_by_request=prompts)
             result = ctx.execute_step(schedule, kv_cache_events=_port(step.kv_cache_events),
                                       embedding_token_ids=ids, model_source_inputs=_port(step.model_source_inputs))
-            timed = _timed_plan(result, owners, schedule, ctx)
+            compact = (request_only and self.config.data_parallel_size == 1
+                       and self.config.deployment == "colocated" and self.config.compute_mode == "midlayer")
+            timed = _timed_plan(result, owners, schedule, ctx, self if compact else None)
         except (NotImplementedError, ValueError, FileNotFoundError) as exc:
             self.context = None
             return self._legacy(_unsupported_reason(exc))

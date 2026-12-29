@@ -1,4 +1,4 @@
-"""Pinned standalone SysPrism 8f3e0dc vs AsterMind's Detail boundary."""
+"""Pinned standalone SysPrism 8f3e0dc vs AsterMind's SysPrism Fast adapter."""
 from types import SimpleNamespace
 from unittest import TestCase
 
@@ -31,6 +31,20 @@ def batch(index):
 
 
 class SysPrismDetailTests(TestCase):
+    def test_public_mode_selection(self):
+        from astermind.builder.config import SimulationConfig
+        from astermind.engine.simulation import _sysprism_fast
+        from examples.native.compute_comm_matrix import scene
+
+        for mode in ("detail_mode", "midlayer", "fast_mode"):
+            config = SimulationConfig.model_validate(scene("DS03", compute_mode=mode))
+            self.assertEqual(_sysprism_fast(config, config.cells[0]), mode == "fast_mode")
+        table = config.cells[0].model_copy(update={"kernel_table_file": "explicit.table"})
+        self.assertFalse(_sysprism_fast(config, table))
+        legacy = config.model_copy(update={"fast_decode_table": True})
+        self.assertFalse(_sysprism_fast(legacy, config.cells[0]))
+
+
     def test_hardware_evidence_is_packaged(self):
         import hashlib
         import json
@@ -90,7 +104,61 @@ class SysPrismDetailTests(TestCase):
         self.assertTrue(sends)
         self.assertEqual(sends, {k for k, call in plan.calls.items() if call.duration is None})
 
-    def test_fast_and_legacy_remain_available(self):
+    def test_glm_pipeline_rebinds_decode_and_keeps_live_sends(self):
+        from astermind.engine.compute.sysprism.src.serving._reuse import _BYPASS_REUSE
+
+        for pp, ep, width in ((4, False, 1), (2, True, 3)):
+            cfg = MidlayerCellConfig(
+                ROOT, model_file="configs/model/glm-5.3.json",
+                hardware_file="configs/hardware/nvidia_h200.yaml", hardware_id="nvidia_h200",
+                tensor_parallel_size=2, pipeline_parallel_size=pp, enable_expert_parallel=ep,
+                expert_routing_seed=42, scheduler_adapter="vllm_0_30", sysprism_detail=True,
+                max_model_len=40960, max_batched_tokens=4096, max_requests=32,
+                num_kv_blocks=4096, kv_block_size_tokens=256, enable_chunked_prefill=True,
+                compute_mode="midlayer")
+            execution = create_midlayer_runtime(cfg, with_scheduler=False)[1]
+            owners = {("main", rank): rank // 2 for rank in range(pp * 2)}
+            bridge = execution.sysprism_detail
+
+            def predict(i, size):
+                rows = tuple(ScheduledRequest(f"r{j}", "decode", 0, 1,
+                    computed_tokens=2045 + i + j, raw_model_output_tokens=1) for j in range(size))
+                schedule = ScheduleStep(f"main:vllm:{i}", "main", rows,
+                                        attention_kv_layout=execution.runtime_inputs.attention_kv_layout)
+                step = SimpleNamespace(schedule=schedule, embedding_token_ids=(42+i,) * size,
+                                       kv_cache_events=(), model_source_inputs=None)
+                plan = bridge.predict(execution, step, (64,) * size, owners)
+                self.assertIsInstance(plan, TimedPlan, bridge.stats)
+                return plan
+
+            with self.subTest(pp=pp, ep=ep):
+                for i in range(4):
+                    bound = predict(i, width)
+                stats = bridge.context.cache_stats()["step_reuse"]
+                for part in ("step_operator_graph", "physical_kernel_plan", "timeline"):
+                    self.assertGreater(stats[part]["reuses"], 0)
+                sends = [c for c in bound.calls.values() if c.transfer and c.transfer.operation == "send_recv"]
+                self.assertTrue(sends)
+                self.assertTrue(all(c.duration is None for c in sends))
+                # Fresh source at identical live KV and routing inputs. The
+                # retained recording may use a different step namespace.
+                execution = create_midlayer_runtime(cfg, with_scheduler=False)[1]
+                bridge = execution.sysprism_detail
+                token = _BYPASS_REUSE.set(True)
+                try:
+                    for i in range(4):
+                        fresh = predict(i, width)
+                finally:
+                    _BYPASS_REUSE.reset(token)
+                def signature(plan):
+                    calls = [(c.rank, c.kind, c.resources, c.duration, c.transfer) for c in plan.calls.values()]
+                    ids = {key: i for i, key in enumerate(plan.calls)}
+                    dag = [((ids[name], idx), tuple((ids[k], n) for k, n in deps), rest)
+                           for (name, idx), deps, *rest in plan.logical]
+                    return calls, dag
+                self.assertEqual(signature(bound), signature(fresh))
+
+    def test_old_plan_compiler_and_unisim_fallback_remain_available(self):
         self.assertFalse(hasattr(runtime(compute_mode="fast_mode"), "sysprism_detail"))
         execution = runtime()
         execution.sysprism_detail.disabled = "custom profile"

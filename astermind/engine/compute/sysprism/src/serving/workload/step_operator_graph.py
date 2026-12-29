@@ -785,7 +785,18 @@ class StepOperatorGraph:
                 raise ValueError("collective parameters require a unique reduction and invocation")
             prior = joined[name].attributes["moe_invocation_id"]
             packet = MappingProxyType({}), MappingProxyType({"moe_invocation_id": invocation})
+            # Pipelined reductions span one stage, not every rank. Require
+            # exactly one submission from each declared physical participant.
+            if None in submissions:
+                attrs = joined[name].attributes
+                participants = tuple(graph[key].rank for graph, key in zip(local, submissions, strict=True)
+                              if key is not None)
+                if ("source_pipeline_stage" not in attrs or len(set(participants)) != len(participants)
+                        or set(participants) != set(attrs["participants"])):
+                    raise ValueError("pipeline reduction lost its stage-local participants")
             for graph, writes, key in zip(local, per_rank, submissions, strict=True):
+                if key is None:
+                    continue
                 if (key in writes or key in joined or graph[key].kind is not OperatorType.COLLECTIVE
                         or graph[key].attributes["moe_invocation_id"] != prior):
                     raise ValueError("collective parameters disagree with the local submission")

@@ -2949,8 +2949,12 @@ class _GLMDecodeSourceProgram(ForwardSourceProgram):
         self.has_mla_prefill = any(node.kind is OperatorType.FLASH_ATTN and node.variant == "mla_prefill"
                                    for trace in source.traces for node in trace._nodes.values())
         self.templates = {(): (self.graph, _decode_node_contract(self.graph))}
-        self.local_graphs = tuple(StepOperatorGraph(tuple(trace._nodes.values()), tuple(trace._edges))
-            for trace in source.traces)
+        # PP receive edges originate on another rank. Retain them on the
+        # complete DAG above, never as dangling edges on a rank-local DAG.
+        pipeline = isinstance(source, ForwardPipelineGroup)
+        self.local_graphs = tuple(StepOperatorGraph(trace._nodes.values(),
+            (e for e in trace._edges if e.source in trace._nodes and e.destination in trace._nodes)
+            if pipeline else trace._edges) for trace in source.traces)
         self.source = copy(source)
         ranks = []
         for trace, graph in zip(source.traces, self.local_graphs, strict=True):
@@ -2967,7 +2971,10 @@ class _GLMDecodeSourceProgram(ForwardSourceProgram):
             rank._captures = tuple(trace._captures)
             rank._recorded_graph = (rank._nodes, graph)
             ranks.append(rank)
-        self.source.traces = tuple(ranks)
+        if pipeline:
+            self.source = source.with_stage_traces(tuple(ranks), {})
+        else:
+            self.source.traces = tuple(ranks)
         self.source._recorded_graph = self.graph
         # Match the recorded local experts and their late TP reductions by
         # invocation. A physical rank need not equal its expert-group index.
@@ -2986,7 +2993,8 @@ class _GLMDecodeSourceProgram(ForwardSourceProgram):
         self.expert_ports = tuple((base, rows, owned, tuple(targets))
             for (base, rows, owned), targets in partitions.items())
         self.reductions = tuple((name, by_invocation[node.attributes["moe_invocation_id"]])
-            for name, node in source._contracts.items() if "moe_invocation_id" in node.attributes)
+            for group in (source.collective_groups if pipeline else (source,))
+            for name, node in group._contracts.items() if "moe_invocation_id" in node.attributes)
 
     def route_parameters(self, routes):
         """Bind every target/draft invocation, including the reduction's identity."""
@@ -3018,8 +3026,12 @@ class _GLMDecodeSourceProgram(ForwardSourceProgram):
 
     def snapshot(self):
         from copy import copy
-        result = copy(self.source)
-        result.traces = tuple(copy(trace) for trace in self.source.traces)
+        traces = tuple(copy(trace) for trace in self.source.traces)
+        if isinstance(self.source, ForwardPipelineGroup):
+            result = self.source.with_stage_traces(traces, {})
+        else:
+            result = copy(self.source)
+            result.traces = traces
         object.__setattr__(self.graph, "_glm_decode_binding", _GLMDecodeSourceBinding(
             weakref.ref(self), weakref.ref(self.graph), self.graph.nodes, ()))
         return result
