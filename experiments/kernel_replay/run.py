@@ -77,8 +77,11 @@ def run(args):
         args.delivery != "first_then_rest" or not args.summary or args.scheduler != "burst"
     ):
         raise ValueError("count-outputs needs --summary --delivery first_then_rest --scheduler burst")
-    if args.interior_step and not (args.reuse_probe and args.prefix_caching and args.summary):
-        raise ValueError("interior-step requires reuse-probe, prefix caching and summary")
+    if args.interior_step and not (
+        args.scheduler == "burst" and args.mode == "project" and args.prefix_caching and args.summary
+        and os.getenv("SYSPRISM_LRU_CHECK") != "1"
+    ):
+        raise ValueError("interior-step requires project, burst, prefix caching and summary without LRU checks")
     if args.local_single and (
         args.mode != "project"
         or not args.catalog
@@ -86,10 +89,6 @@ def run(args):
         or os.getenv("SYSPRISM_LRU_CHECK") == "1"
     ):
         raise ValueError("local-single requires project + catalog + verified attention prices")
-    if args.reuse_probe and (
-        args.scheduler != "burst" or args.mode != "project" or os.getenv("SYSPRISM_LRU_CHECK") == "1"
-    ):
-        raise ValueError("probe forwarding requires project + burst without LRU instrumentation")
     if args.fresh_wire and args.scheduler == "burst":
         raise ValueError("burst requires an invariant Wire quote. Use incremental for fresh-wire controls")
     if args.pp == 4 and args.mode in ("three", "seven"):
@@ -225,11 +224,6 @@ if __name__ == "__main__":
     p.add_argument("--summary", action="store_true")
     p.add_argument("--host-profile", action="store_true")
     p.add_argument("--gc-burst", action="store_true")
-    p.add_argument(
-        "--reuse-probe",
-        action="store_true",
-        help="pass the exact uncommitted device prediction to this same scheduling step",
-    )
     p.add_argument(
         "--local-single",
         action="store_true",

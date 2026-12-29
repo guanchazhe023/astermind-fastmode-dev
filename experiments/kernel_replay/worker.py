@@ -73,15 +73,15 @@ class Client:
         self.process.stdin.flush()
         return self.receive()
 
-    def vector(self, h, seq, k, budget, wire, forward=False):
+    def vector(self, h, seq, k, budget, wire):
         if getattr(self, "single", None) is not None:
-            result = self.single.vector(h, seq, k, budget, wire, forward)
+            result = self.single.vector(h, seq, k, budget, wire)
             if result is not None:
                 return result
-        self.process.stdin.write(json.dumps([h, seq, k, budget, wire, self.lean, forward]) + "\n")
+        self.process.stdin.write(json.dumps([h, seq, k, budget, wire, self.lean]) + "\n")
         self.process.stdin.flush()
         value = self.receive()
-        if self.lean and not forward:
+        if self.lean:
             return [
                 {"device_ps": ps, "inside": dt, "kind": "build" if built else "update"}
                 for ps, dt, built in value
@@ -178,9 +178,7 @@ class Replay:
         self.backend = worker.backend
         self.limit = None
         self.last_decode = None
-        self.reuse_probe = cfg.get("reuse_probe", False)
         self.interior_step = cfg.get("interior_step", False)
-        self.probe = None
         self.scheduler = (StorageScheduling if worker.storage_enabled else Scheduling)(self, cfg["scheduler"])
         self.backend.compute.predict = self.predict
         self.raw_plan = self.backend.plan_cell_batch
@@ -196,11 +194,7 @@ class Replay:
         self.t = clock()
         self.scheduler.decision = "native"
         self.at = now.ticks
-        try:
-            step, plan = self.raw_plan(now)
-        finally:
-            # A prediction cannot survive this specific plan invocation.
-            self.probe = None
+        step, plan = self.raw_plan(now)
         self.issued = clock()
         return step, plan
 
@@ -220,16 +214,7 @@ class Replay:
         n = sum(r[1] for r in rows)
         logits = len(rows)
         b = clock()
-        meta = None
-        if self.probe is not None:
-            ids = tuple(r.request_id for r in step.schedule.requests)
-            probe, self.probe = self.probe, None
-            meta = probe.take(seq, ids, rows, self.at)
-            if meta is not None:
-                meta = dict(meta, forwarded=True, prior_link=probe.prior_link)
-            self.counts["probe_hit" if meta is not None else "probe_rejected"] += 1
-        if meta is None:
-            meta = self.client.quote(rows, seq)
+        meta = self.client.quote(rows, seq)
         end = clock()
         local, remote, hit, ring, flow = self.wire.quote(n, logits)
         ticks = (meta["device_ps"] + local + remote) * 10**6
@@ -249,7 +234,7 @@ class Replay:
             flow=flow,
             schedule=t - self.t,
             input=b - t,
-            link=end - b + meta.get("prior_link", 0),
+            link=end - b,
             wire=clock() - end,
             kv_events=len(step.kv_cache_events),
             decision=self.scheduler.decision,
@@ -268,7 +253,7 @@ class Replay:
             finish=stopped - feedback,
             done=end.ticks,
             entry=self.t,
-            elapsed=stopped - self.t + self.current.get("prior_link", 0),
+            elapsed=stopped - self.t,
         )
         if self.current["duration"] != end.ticks - self.at:
             raise RuntimeError("scheduler clock and batch price disagree")

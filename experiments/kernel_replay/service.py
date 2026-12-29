@@ -104,18 +104,15 @@ def serve(mode):
             if len(request) == 2:
                 value = price(*request)
             else:
-                h, seq, k, budget, wire, lean = request[:6]
-                forward = len(request) == 7 and request[-1] is True
+                h, seq, k, budget, wire, lean = request
                 value = []
                 for i in range(k):
                     m = price([["decode", 1, n + i, 0, 1] for n in h], seq + i)
                     if budget is not None:
                         budget -= m["device_ps"] + wire
                         if budget < 0:
-                            if forward:
-                                value.append(dict(m, over_budget=True))
                             break
-                    if lean and not forward:
+                    if lean:
                         value.append([m["device_ps"], m["inside"], m["kind"] == "build"])
                     else:
                         value.append(m)

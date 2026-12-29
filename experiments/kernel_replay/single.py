@@ -71,7 +71,7 @@ class Single:
             local_single=True,
         )
 
-    def vector(self, h, seq, k, budget, wire, forward):
+    def vector(self, h, seq, k, budget, wire):
         if len(h) != 1 or not self.accepts(h[0]) or not self.accepts(h[0] + k - 1):
             return None
         out = []
@@ -80,8 +80,6 @@ class Single:
             if budget is not None:
                 budget -= m["device_ps"] + wire
                 if budget < 0:
-                    if forward:
-                        out.append(dict(m, over_budget=True))
                     break
             out.append(m)
         return out

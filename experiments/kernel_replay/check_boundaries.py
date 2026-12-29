@@ -88,10 +88,10 @@ class Guards(unittest.TestCase):
             ["decode", 1, 0, 0, 1],
         ]:
             self.assertIsNone(c.one([row], 1))
-        self.assertIsNone(c.vector([1, 1], 1, 1, None, 0, False))
-        self.assertIsNone(c.vector([1], 1, 3, None, 0, False))
-        self.assertEqual(len(c.vector([1], 1, 2, 6000010, 10, False)), 1)
-        self.assertTrue(c.vector([1], 1, 2, 6000009, 10, True)[0]["over_budget"])
+        self.assertIsNone(c.vector([1, 1], 1, 1, None, 0))
+        self.assertIsNone(c.vector([1], 1, 3, None, 0))
+        self.assertEqual(len(c.vector([1], 1, 2, 6000010, 10)), 1)
+        self.assertEqual(c.vector([1], 1, 2, 6000009, 10), [])
 
     def test_length_table_domain(self):
         from length_prices import binding, restore

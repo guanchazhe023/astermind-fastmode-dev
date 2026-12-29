@@ -27,7 +27,7 @@ case "$mode" in
     run project "$target" --pp "$pp" --cells "$((32/pp))" --prefix-caching \
       --delivery first_then_rest --summary --no-trace --horizon-seconds 7200 \
       --workload "$here/workloads/geo/$region-$window.json" --catalog "$base.cat" \
-      --scheduler burst --residency frontier --reuse-probe --local-single --interior-step
+      --scheduler burst --residency frontier --local-single --interior-step
     ;;
   *) echo 'expected prepare or replay' >&2; exit 2;;
 esac
