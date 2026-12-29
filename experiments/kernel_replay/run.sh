@@ -15,6 +15,13 @@ export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 PYTHONDONTWRIT
 export HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 VLLM_TARGET_DEVICE=cpu VLLM_PLUGINS='' VLLM_NO_USAGE_STATS=1 VLLM_LOGGING_LEVEL=ERROR
 export ORBITServe_GLM53_MEMORY_PROJECTION="$folder/projection.json"
 unset PYTHONOPTIMIZE ASTERMIND_SYSPRISM_REPLAY
+if [[ ${1:-} == matrix || ${1:-} == probe_v4 || ${1:-} == bench_decode || ${1:-} == validate_bindings || ${1:-} == check_boundaries || ${1:-} == length_prices ]]; then
+  script="$1"
+  shift
+  cd "$SYSPRISM_SRC"
+  export PYTHONPATH=".:$folder:$ORBITServe_VLLM030_SOURCE"
+  exec "$P" -B "$folder/$script.py" "$@"
+fi
 if [[ ${1:-} == changed ]]; then
   folder_in="$(realpath "$2")"
   report="$(realpath "$3")"
@@ -67,6 +74,19 @@ if [[ ${1:-} == verify-fixed || ${1:-} == tiles || ${1:-} == catalog || ${1:-} =
   exec "$P" -B "$folder/$script.py" "$@"
 fi
 export PYTHONPATH="$root:$root/astermind/engine/compute/upstream:$ORBITServe_VLLM030_SOURCE"
+if [[ ${1:-} == experts ]]; then
+  shift
+  input="$(realpath "$1")"
+  output="$(realpath -m "$2")"
+  shift 2
+  cd "$SYSPRISM_SRC"
+  export PYTHONPATH=".:$folder:$ORBITServe_VLLM030_SOURCE"
+  exec "$P" -B "$folder/expert_profiles.py" "$input" "$output" "$@"
+fi
+if [[ ${1:-} == parallel ]]; then
+  shift
+  exec "$P" -B -m experiments.kernel_replay.parallel_run "$@"
+fi
 if [[ ${1:-} == builtin ]]; then
   shift
   exec "$P" -B -m experiments.kernel_replay.builtin "$@"

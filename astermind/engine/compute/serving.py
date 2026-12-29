@@ -16,6 +16,7 @@ from .runtime import create_midlayer_runtime, prepare_scheduled_step
 
 class ServingScheduler:
     request_driver = None
+    retain_for_handoff = None
     session_directory = None
     active_ticks = 0
     on_first_execution = None
@@ -26,6 +27,8 @@ class ServingScheduler:
     defer_performance_stats = False
 
     def supports_cell_compute(self):
+        if hasattr(self.execution, "prepare_parallel"):
+            return False
         from src.serving.backend.vllm_scheduler_process import VLLM030SchedulerProcess
 
         control = getattr(self.backend, "_control_plane", None)
@@ -116,6 +119,10 @@ class ServingScheduler:
                 from .offline.source_memory import native_kv_event_ceiling
                 self._kv_capacity = native_kv_event_ceiling(backend, hybrid=False)
                 self._kv_event_scope = "native_dp_group_page_events"
+        if hasattr(execution, "prepare_parallel") and backend.data_parallel_size > 1:
+            from .offline.source_memory import native_kv_event_ceiling
+            self._kv_capacity = native_kv_event_ceiling(backend, hybrid=False)
+            self._kv_event_scope = "native_dp_group_page_events"
         self._inflight = None
         self._dispatch_pending = False
         self._closed = False
@@ -133,6 +140,13 @@ class ServingScheduler:
         self.steps = ClockLog()
         self.load_history = ClockLog()
         self.batch_executor = batch_executor
+        if hasattr(execution, "prepare_parallel") and not execution.runtime_inputs["full"]:
+            # FastFrame retains only a frame's static inputs. Each event still
+            # acquires capacity from the original shared live allocator.
+            from astermind.engine.comm.event_runtime import RuntimeCommunication
+            comm = getattr(batch_executor, "comm", None)
+            if type(comm) is RuntimeCommunication and comm.fast_frame is None:
+                comm.prepare_fast_frames(public_events=True)
         self._native_fast_plan = False
         self._step_record = asdict
 
@@ -291,7 +305,9 @@ class ServingScheduler:
             self._record_load()
             return
         self._blocked = False
-        if self.cell_worker is None:
+        if self.cell_worker is None and hasattr(self.execution, "prepare_parallel"):
+            plan = self.execution.prepare_parallel(step, self.batch_executor.placements.values())
+        elif self.cell_worker is None:
             prompt_lengths = tuple(self._requests[row.request_id].input_tokens for row in step.schedule.requests)
             prepare_batch = getattr(self.batch_executor, "prepare_batch", None)
             if prepare_batch is not None:
@@ -431,6 +447,9 @@ class ServingScheduler:
             pair[0].complete_for_resume(step, end)
             pair[2]["paired_steps"] += 1
         else:
+            if self.retain_for_handoff:
+                for request_id in step.finished_request_ids:
+                    self.retain_for_handoff(request_id)
             self.backend.complete_step(step, end)
         native_step = getattr(self.steps, "native_step", None)
         if native_step is not None:
@@ -686,5 +705,9 @@ class ServingScheduler:
 
     def close(self):
         if not self._closed:
-            self.backend.close()
-            self._closed = True
+            try:
+                self.backend.close()
+            finally:
+                if hasattr(self.execution, "release_pool"):
+                    self.execution.release_pool(self.backend.config.pool_name)
+                self._closed = True

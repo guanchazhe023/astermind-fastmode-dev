@@ -70,13 +70,26 @@ def run(args):
     if args.cells < 1 or args.max_span < 1 or args.steps < 3 or args.isl <= 0:
         raise ValueError("need a positive link, steps >=3, and max-span >=1")
     if args.catalog:
-        if args.mode not in ("compact", "chunks", "ordered"):
+        if args.mode not in ("compact", "chunks", "ordered", "project"):
             raise ValueError("catalog requires compact, chunks or ordered")
         args.catalog = str(Path(args.catalog).resolve(strict=True))
     if args.count_outputs and (
         args.delivery != "first_then_rest" or not args.summary or args.scheduler != "burst"
     ):
         raise ValueError("count-outputs needs --summary --delivery first_then_rest --scheduler burst")
+    if args.interior_step and not (args.reuse_probe and args.prefix_caching and args.summary):
+        raise ValueError("interior-step requires reuse-probe, prefix caching and summary")
+    if args.local_single and (
+        args.mode != "project"
+        or not args.catalog
+        or not os.getenv("SYSPRISM_LENGTH_PRICES")
+        or os.getenv("SYSPRISM_LRU_CHECK") == "1"
+    ):
+        raise ValueError("local-single requires project + catalog + verified attention prices")
+    if args.reuse_probe and (
+        args.scheduler != "burst" or args.mode != "project" or os.getenv("SYSPRISM_LRU_CHECK") == "1"
+    ):
+        raise ValueError("probe forwarding requires project + burst without LRU instrumentation")
     if args.fresh_wire and args.scheduler == "burst":
         raise ValueError("burst requires an invariant Wire quote. Use incremental for fresh-wire controls")
     if args.pp == 4 and args.mode in ("three", "seven"):
@@ -91,9 +104,7 @@ def run(args):
 
     cfg = scene(args)
     if args.count_outputs and (args.cells != 1 or len(cfg["requests"]) != 1 or args.prefix_caching):
-        raise ValueError(
-            "grouping middle outputs is only certified for one isolated request without storage"
-        )
+        raise ValueError("grouping middle outputs is only certified for one isolated request without storage")
     if args.prefix_caching and args.scheduler in ("pages", "incremental"):
         raise ValueError("prefix-cached requests support native or burst scheduling")
     if args.no_trace and os.environ.get("SYSPRISM_LRU_CHECK") == "1":
@@ -164,8 +175,7 @@ def run(args):
             "result": result,
         }
         worker_files = [
-            Path(str(prefix) + ("." + key if args.cells > 1 else "") + ".worker")
-            for key in options["shares"]
+            Path(str(prefix) + ("." + key if args.cells > 1 else "") + ".worker") for key in options["shares"]
         ]
         if not all(f.exists() for f in worker_files):
             save("failed", d)
@@ -197,6 +207,7 @@ if __name__ == "__main__":
             "compact-build",
             "chunks",
             "ordered",
+            "project",
             "pages",
         ],
     )
@@ -214,6 +225,21 @@ if __name__ == "__main__":
     p.add_argument("--summary", action="store_true")
     p.add_argument("--host-profile", action="store_true")
     p.add_argument("--gc-burst", action="store_true")
+    p.add_argument(
+        "--reuse-probe",
+        action="store_true",
+        help="pass the exact uncommitted device prediction to this same scheduling step",
+    )
+    p.add_argument(
+        "--local-single",
+        action="store_true",
+        help="evaluate width-one TP Decode at the scheduler using validated kernel components",
+    )
+    p.add_argument(
+        "--interior-step",
+        action="store_true",
+        help="also commit one proven stable step strictly before the grant boundary",
+    )
     p.add_argument("--count-outputs", action="store_true")
     p.add_argument("--no-trace", action="store_true")
     p.add_argument("--scheduler", choices=["native", "pages", "incremental", "burst"], default="native")

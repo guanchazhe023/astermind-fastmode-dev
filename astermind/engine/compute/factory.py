@@ -241,7 +241,7 @@ def _vllm030_with_byte_budget(config, backend_config, requested, model, hardware
              is_glm_fp8_tensor_model_scope(model, config.tensor_parallel_size)
              and (not config.enable_expert_parallel or model.model_id == "zai-org/GLM-5.3")))
     glm_fp8 = glm_fp8 or portable_glm_fp8
-    if config.deployment != "colocated" or not (v4 or dense or plain_mla or portable_v3 or kimi or qwen_wide_ep or k3 or glm_fp8
+    if config.deployment not in ("colocated", "pd_disagg") or not (v4 or dense or plain_mla or portable_v3 or kimi or qwen_wide_ep or k3 or glm_fp8
             or model.weight_dtype == "bf16" and (glm or qwen)):
         raise NotImplementedError("unsupported model or placement for the explicit 0.30 KV budget adapter")
     python = os.environ.get("ORBITServe_VLLM030_PYTHON")
@@ -281,9 +281,34 @@ def _vllm030_with_byte_budget(config, backend_config, requested, model, hardware
         raise ValueError("weights and non-KV reserve exceed the configured HBM budget")
     settings = replace(requested, scheduler_version="0.30.0", data_parallel_size=config.data_parallel_size,pipeline_layer_partition=layers,
                        enable_chunked_prefill=config.enable_chunked_prefill is True, gpu_memory_utilization=percentage / 100)
+    if glm_fp8 and config.deployment == "pd_disagg" and config.data_parallel_size > 1:
+        # A replica uses a local native CPU scheduler. The colocated-only
+        # upstream FP8 GPU emitter is not used for these disaggregated pools.
+        from src.serving.backend.vllm import _bind_vllm030_source_cache_projection
+        tp = config.tensor_parallel_size
+        local = replace(settings, data_parallel_size=1,
+                        enable_expert_parallel=settings.enable_expert_parallel and tp > 1)
+        children = []
+        try:
+            for replica in range(config.data_parallel_size):
+                mem = budgets[replica*tp:(replica+1)*tp]
+                layouts = (("LBHNC",),) * tp
+                child = VLLMBackend.from_vllm030_byte_budget(
+                    local, python_executable=Path(python), source_root=Path(source),
+                    pool_name=f"{backend_config.pool_name}:dp{replica}", role=backend_config.role,
+                    max_batched_tokens=config.max_batched_tokens, max_requests=config.max_requests,
+                    kv_block_size_tokens=config.kv_block_size_tokens, available_memory_by_rank=mem,
+                    supported_layouts_by_rank=layouts)
+                children.append(child)
+                _bind_vllm030_source_cache_projection(child, local, mem, layouts)
+            return VLLMBackend.from_data_parallel_replicas(tuple(children), pool_name=backend_config.pool_name)
+        except BaseException:
+            for child in children:
+                child.close()
+            raise
     return VLLMBackend.from_vllm030_byte_budget(
         settings, python_executable=Path(python), source_root=Path(source),
-        pool_name=backend_config.pool_name, max_batched_tokens=config.max_batched_tokens,
+        pool_name=backend_config.pool_name, role=backend_config.role, max_batched_tokens=config.max_batched_tokens,
         max_requests=config.max_requests, kv_block_size_tokens=config.kv_block_size_tokens,
         available_memory_by_rank=budgets,
         supported_layouts_by_rank=(("LBHNC",) if glm or portable_glm_fp8 else ("BLHNC",) if k3 else ("BLHNC", "BLNHC"),) * len(budgets),

@@ -40,12 +40,7 @@ class Scheduling:
 
     def capacity(self, before, computed):
         rows = self.rows
-        if (
-            self.stable is None
-            or not rows.block_maps
-            or not before
-            or self.stable.prepare(rows.seed) is None
-        ):
+        if self.stable is None or not rows.block_maps or not before or self.stable.prepare(rows.seed) is None:
             return 0
         return min(
             rows.reserved.end(
@@ -255,7 +250,7 @@ class StorageScheduling:
             n = min(
                 n, width - 1 - offset, req.output_tokens - r.num_output_tokens - 1, s.max_model_len - h - 2
             )
-        if n < 2:
+        if n < (1 if self.replay.interior_step else 2):
             self.stats["storage_near_boundary"] += 1
             return None
         self.refs = (ids, history)
@@ -275,10 +270,6 @@ class StorageScheduling:
         c.complete_step(step, end)
         for rid, h in history.items():
             r = s.requests[rid]
-            if (
-                r.num_computed_tokens != h + count
-                or r.num_tokens != h + count + 1
-                or r.num_in_flight_tokens
-            ):
+            if r.num_computed_tokens != h + count or r.num_tokens != h + count + 1 or r.num_in_flight_tokens:
                 raise RuntimeError("storage scheduler lost a token")
         self.stats["storage_committed"] += count

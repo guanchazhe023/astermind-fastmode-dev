@@ -54,9 +54,11 @@ class DecodeAttention:
     def invariant_sparse(self, recipe):
         """Prove a constant branch within each region bounded by the exact TopK capacity.
 
-        For the flattened program, valid rows enter only as +656 read
-        bytes in attention_main and +4 read bytes in index_remap. All
-        launches, writes, CTA schedules, and compute floors stay fixed
+        Across the two decode programs, valid rows enter as +656 read
+        bytes in attention_main and +4 read bytes in index_remap.
+        Native decode also writes 4 bytes per valid entry. The resulting
+        demands remain monotone through the unsaturated region. All
+        launches, fixed writes, CTA schedules, and compute floors stay fixed
         below saturation. Check each stage at both extremes of these
         monotone demands. A full first panel has its own dev floor.
         """
@@ -66,7 +68,8 @@ class DecodeAttention:
             prices = []
             for s, mult in recipe.attn[1:]:
                 if (
-                    s.attributes["packed_sparse_program"] != "sm90_fp8_flattened"
+                    s.attributes["packed_sparse_program"] not in ("sm90_fp8_flattened", "sm90_fp8_native_decode")
+                    or "reused_selection_kv_lens" in s.attributes
                     or s.attributes["q_lens"] != (1,) * w
                 ):
                     raise ValueError("unsupported sparse program")

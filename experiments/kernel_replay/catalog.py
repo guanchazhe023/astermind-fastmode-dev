@@ -69,15 +69,33 @@ def contract(device):
     here = Path(__file__).parent
     local = {
         name: sha256((here / name).read_bytes()).hexdigest()
-        for name in ("adapter.py", "device.py", "update.py", "attention.py", "routes.py", "catalog.py")
+        for name in (
+            "adapter.py",
+            "device.py",
+            "update.py",
+            "attention.py",
+            "routes.py",
+            "catalog.py",
+            "project.py",
+            "layout.py",
+            "packed_step.py",
+            "ordered.py",
+            "interval.py",
+            "hot.py",
+            "route.cc",
+            "interval_lru.cc",
+            "identity.py",
+        )
     }
     return {
-        "schema": 1,
+        "schema": 2,
+        "project": getattr(device, "project", False),
+        "layers": device.original,
         "local": local,
         "dev": REV,
         "tree": TREE,
         "pp": device.pp,
-        "tp": 8,
+        "tp": getattr(device, "tp", 8),
         "model": a.MODEL_SHA,
         "hardware": "nvidia_h200",
         "graph": "NONE",
@@ -89,9 +107,33 @@ def contract(device):
     }
 
 
+def warm_experts(program):
+    """Enumerate feasible active counts only for the plain, unaligned launch."""
+    if not getattr(program.device, "project", False) or not 2 <= program.width <= 8:
+        return []
+    seen = set()
+    for call, _, flag in program.moe:
+        launch = dict(call.source_launches)
+        if "_naive_" not in launch["w1"].algorithm or any("align" in x for x in launch):
+            return []
+        if flag in seen:
+            continue
+        seen.add(flag)
+        for active in range(8, 8 * program.width + 1):
+            q, rem = divmod(8 * program.width, active)
+            hist = (q + 1,) * rem + (q,) * (active - rem) + (0,) * (256 - active)
+            program.expert(call, flag, hist)
+    return [
+        (flag, active, program.experts[flag, active])
+        for flag in sorted(seen)
+        for active in range(8, 8 * program.width + 1)
+    ]
+
+
 def freeze(program):
     return {
         "width": program.width,
+        "experts": warm_experts(program),
         "static": program.static,
         "attn": encode(program.attn),
         "routed": encode(
@@ -102,6 +144,7 @@ def freeze(program):
 
 def restore(device, entry):
     w = entry["width"]
+    tp = getattr(device, "tp", 8)
     program = Recipe(device, w, "kernel")
     program.static = entry["static"]
     program.attn = decode(entry["attn"])
@@ -109,12 +152,26 @@ def restore(device, entry):
         (SimpleNamespace(rank=rank, kernel_spec=s, source_launches=l), m, flag)
         for rank, s, l, m, flag in decode(entry["routed"])
     ]
-    if [(c.rank, n) for c, n, _ in program.moe] != [(8 * i, n) for i, (_, n) in enumerate(device.routed)]:
+    if [(c.rank, n) for c, n, _ in program.moe] != [(tp * i, n) for i, (_, n) in enumerate(device.routed)]:
         raise ValueError("invalid rank mapping")
-    if [m for s, m in program.attn] != [21, 21, 57] or any(
-        s.attributes["q_lens"] != (1,) * w for s, m in program.attn
+    if [m for _, m in program.attn] != [21, 21, 57] or any(
+        spec.attributes["q_lens"] != (1,) * w for spec, _ in program.attn
     ):
-        raise ValueError("invalid attention mapping")
+        raise ValueError("invalid Decode attention mapping")
+    for flag, active, price in entry["experts"]:
+        if (
+            not 2 <= w <= 8
+            or not 8 <= active <= 8 * w
+            or not price > 0
+            or type(flag) is not bool
+            or (flag, active) in program.experts
+        ):
+            raise ValueError("invalid active-expert entry")
+        program.experts[flag, active] = price
+    if getattr(device, "project", False):
+        import hot
+
+        program.draws = hot.create(program)
     program.program = DecodeAttention(program)
     if w == 1:
         # Recover the price for eight distinct experts. No particular
@@ -132,32 +189,50 @@ def load(path, engine):
     digest = data.pop("sha256")
     if sha256(canonical(data)).hexdigest() != digest or data["contract"] != contract(engine.device):
         raise ValueError("catalog damaged or not compatible with this run")
-    if engine.mode != "kernel" or not engine.device.compact:
+    if engine.mode not in ("kernel", "state") or not engine.device.compact:
         raise ValueError("only compact Decode is supported")
+    if set(data) != {"entries", "contract"}:
+        raise ValueError("only Decode entries are accepted")
     for entry in data["entries"]:
         w = entry["width"]
         if type(w) is not int or not 1 <= w <= 64 or w in engine.by_width:
             raise ValueError("duplicate/unsupported width")
         engine.by_width[w] = restore(engine.device, entry)
-    return {"widths": sorted(engine.by_width), "hash": digest}
+    return {
+        "widths": sorted(engine.by_width),
+        "hash": digest,
+    }
 
 
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("output")
-    p.add_argument("--pp", type=int, choices=(2, 4), default=2)
+    p.add_argument("--pp", type=int, default=2)
+    p.add_argument("--tp", type=int, default=8)
+    p.add_argument("--blocks", type=int)
+    p.add_argument("--project", action="store_true")
     p.add_argument("--widths", default="1,2,3,4,5,6,7,8")
     args = p.parse_args()
     path = Path(args.output)
-    widths = (
-        list(range(1, 65)) if args.widths == "all" else sorted({int(v) for v in args.widths.split(",")})
-    )
+    widths = list(range(1, 65)) if args.widths == "all" else sorted({int(v) for v in args.widths.split(",")})
     if not widths or min(widths) < 1 or max(widths) > 64:
         raise ValueError("widths 1..64 required")
     check(Path.cwd())
     split_network()
-    device = Device("compact", pp=args.pp, block_count=109941 if args.pp == 2 else 286195)
-    engine = Incremental(device, "kernel")
+    blocks = args.blocks or {(8, 2): 109941, (8, 4): 286195}.get((args.tp, args.pp))
+    if not blocks:
+        p.error("specify the actual --blocks for this layout")
+    if args.project:
+        from project import Projection
+        from layout import Layout
+
+        engine = Projection(Layout(args.tp, args.pp, block_count=blocks))
+        device = engine.device
+    else:
+        if args.tp != 8 or args.pp not in (2, 4):
+            p.error("use --project for other layouts")
+        device = Device("compact", pp=args.pp, block_count=blocks)
+        engine = Incremental(device, "kernel")
     data = {"contract": contract(device), "entries": []}
     with a.metadata_collection_scope():
         for width in widths:

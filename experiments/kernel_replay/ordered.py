@@ -39,6 +39,16 @@ def critical(z):
     return reversed(chain)
 
 
+def metadata_cost(spec, price):
+    # A pure BF16-converted Prefill has no decode metadata launch in dev.
+    # Fail closed for every unknown program missing the expected charge.
+    if spec.attributes.get("packed_sparse_program") == "sm90_fp8_bf16_prefill":
+        if "schedule_metadata" in price.t_per_group:
+            raise ValueError("unexpected native prefill metadata")
+        return 0.0
+    return price.t_per_group["schedule_metadata"]
+
+
 class OrderedSum:
     def __init__(self, d, z):
         if not d.compact:
@@ -57,11 +67,13 @@ class OrderedSum:
                 layers[i].append((name[m.end() :], v))
             else:
                 outside[last].append(v)
-        if last != d.size - 1 or any(len(outside[j]) != 2 for j in range(1, d.pp)):
+        project = getattr(d, "project", False)
+        if last != d.size - 1 or any(len(outside[j]) != 2 for j in range(1, len(d.stages))):
             raise ValueError("expected two receiver copies per pipeline boundary")
         self.first = dict(layers[0])
         self.shared = dict(layers[1])
         self.experts = [dict(layers[j])["mlp:routed"] for j in range(1, d.size)]
+        self.split = (self.first.get("attention:sparse:1", 0.0), self.shared.get("attention:sparse:1", 0.0))
         self.sparse = self.first["attention:sparse"]
         self.ordinary = self.shared["attention:sparse"]
         self.indexer = self.first["attention:indexer"]
@@ -80,12 +92,12 @@ class OrderedSum:
             if types[begin] != "full":
                 raise ValueError("first stage indexer not full")
             if stage:
-                boundary(stage)
+                boundary(1 if project else stage)
             for i in range(begin, end):
                 dense = i < 3
                 first = i == begin
                 full = types[i] == "full"
-                index = 0 if dense else stage + 1 if first else 2 if full else 1
+                index = 0 if dense else stage + 1 if first and not project else 2 if full else 1
                 key = (stage, index, first)
                 if key not in templates:
                     templates[key] = len(self.vectors)
@@ -96,7 +108,11 @@ class OrderedSum:
                         if field == "attention:indexer":
                             self.patches.append((vector, len(vector), 0))
                         if field == "attention:sparse":
-                            self.patches.append((vector, len(vector), 1 if first else 2))
+                            self.patches.append(
+                                (vector, len(vector), 1 if first else -1 if project and full else 2)
+                            )
+                        if field == "attention:sparse:1":
+                            self.patches.append((vector, len(vector), -3 if full else -2))
                         if field == "mlp:routed":
                             self.patches.append((vector, len(vector), 3 + stage))
                         vector.append(t)
@@ -104,10 +120,16 @@ class OrderedSum:
                 self.steps.append(templates[key])
         boundary(d.size - 1)
         self.order = [self.vectors[k] for k in self.steps]
-        self.base = self.evaluate(self.indexer, self.sparse, self.ordinary, self.experts)
+        self.metadata = next(
+            metadata_cost(c.kernel_spec, z.predictions[c.call_id])
+            for c in z.physical_kernel_plan.calls
+            if c.rank == 0 and c.call_id.endswith(":layer-0:attention:sparse")
+        )
+        if not project:
+            self.base = self.evaluate(self.indexer, self.sparse, self.ordinary, self.experts)
 
     def evaluate(self, indexer, first, ordinary, experts):
-        bind = (indexer, first, ordinary, *experts)
+        bind = (indexer, first, ordinary, *experts, *self.split, first - self.metadata)
         for group, index, source in self.patches:
             group[index] = bind[source]
         total = 0.0

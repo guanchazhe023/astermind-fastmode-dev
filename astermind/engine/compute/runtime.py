@@ -277,7 +277,23 @@ def create_midlayer_runtime(config: MidlayerCellConfig, *, with_scheduler: bool 
     if config.root.resolve() != loaded_root:
         raise ValueError("Cell root differs from the selected Mid-Layer source")
     model = load_model_config(config.root / config.model_file)
-    if config.compute_mode != "fast_mode":
+    import os
+    projected = os.getenv("ASTERMIND_PARALLEL")
+    if projected:
+        from src.serving.workload.model_config import GLM_MOE_DSA_5_3_CONFIG_SHA256
+        if (projected not in ("project", "full") or not with_scheduler or config.compute_mode != "midlayer"
+                or model.config_sha256 != GLM_MOE_DSA_5_3_CONFIG_SHA256
+                or config.data_parallel_size > 1 and not config.enable_expert_parallel
+                or model.model_id != "zai-org/GLM-5.3" or config.hardware_id != "nvidia_h200"
+                or config.scheduler_adapter != "vllm_0_30" or config.enable_prefix_caching
+                or config.sequence_parallel_size != 1 or config.expert_routing_seed != 20261225
+                or config.host_launch_profile_file or config.memory_policy_file or config.watermark
+                or config.max_batched_tokens is None or config.max_batched_tokens > 8192
+                or config.max_requests > 64 or config.max_model_len > 262144
+                or config.pipeline_parallel_size > 1 and (config.enable_expert_parallel
+                    or config.deployment == "pd_disagg")):
+            raise ValueError("unsupported SysPrism parallel replay contract")
+    if not projected and config.compute_mode != "fast_mode":
         if (model.model_type == "glm_moe_dsa" and model.weight_dtype == "fp8"
                 and HWSpec.source_contract_supported("glm_fp8_weight_only_roofline", config.hardware_id)
                 and config.compute_mode != "roofline"):
@@ -360,9 +376,9 @@ def create_midlayer_runtime(config: MidlayerCellConfig, *, with_scheduler: bool 
     layer_ranges = pipeline_layer_ranges_for_model(model, config.pipeline_parallel_size)
     plan_options = {}
     if config.deployment == "pd_disagg":
-        if (model.model_id, config.hardware_id, config.tensor_parallel_size,
+        if not projected and ((model.model_id, config.hardware_id, config.tensor_parallel_size,
                 config.pipeline_parallel_size, config.enable_expert_parallel) != (
-                "moonshotai/Kimi-K2.6", "nvidia_h200", 8, 1, True) or storage_enabled or config.data_parallel_size != 1:
+                "moonshotai/Kimi-K2.6", "nvidia_h200", 8, 1, True) or storage_enabled or config.data_parallel_size != 1):
             raise NotImplementedError("PD smoke supports H200 Kimi-K2.6 TP8/EP8 per pool")
         pools = ("prefill", "decode")
         roles = pools
@@ -392,6 +408,19 @@ def create_midlayer_runtime(config: MidlayerCellConfig, *, with_scheduler: bool 
             for index, (pool, role) in enumerate(zip(pools, roles, strict=True))), routes=routes),
         num_layers=model.num_hidden_layers, num_experts=model.num_experts, **plan_options,
     )
+    if projected:
+        from experiments.kernel_replay.live import ParallelExecution
+        backends = {}
+        try:
+            for pool, role in zip(pools, roles, strict=True):
+                limits = BackendConfig(pool, role, config.max_batched_tokens, config.max_requests,
+                    config.num_kv_blocks, config.kv_block_size_tokens, 0, scheduler_pipeline_depth=1)
+                backends[pool] = create_scheduler(config, limits, model, hardware)
+            return backends, ParallelExecution(config, model, deployment, hardware, backends), False
+        except BaseException:
+            for backend in backends.values():
+                backend.close()
+            raise
     host_profiles = None
     if config.host_launch_profile_file is not None:
         from src.serving.host_timing import load_host_launch_profile

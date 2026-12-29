@@ -28,6 +28,7 @@ class Recipe:
         self.indexers = {}
         self.sparse = {}
         self.program = None
+        self.draws = None
 
     def histogram(self, seq, rank):
         rt = self.rt
@@ -39,7 +40,7 @@ class Recipe:
             topk=8,
             model_config_sha256=self.model,
             pool_name="prefill-0",
-            tensor_parallel_size=8,
+            tensor_parallel_size=getattr(self.device, "tp", 8),
             expert_parallel_size=1,
             expert_rank_group=(rank,),
             expert_placement_strategy="linear",
@@ -50,7 +51,7 @@ class Recipe:
         calls = {
             c.call_id.split(":", 4)[-1]: c
             for c in z.physical_kernel_plan.calls
-            if c.rank is not None and c.rank % 8 == 0 and ":layer-" in c.call_id
+            if c.rank is not None and c.rank % getattr(self.device, "tp", 8) == 0 and ":layer-" in c.call_id
         }
 
         def item(key):
@@ -192,7 +193,10 @@ class Recipe:
         attention = self.attention(kv)
         a = perf_counter()
         singleton = self.width == 1 and self.mode != "delta" and not check
-        if singleton:
+        draws = None if check else self.draws
+        if draws:
+            hist = draws.sample(seq)
+        elif singleton:
             # Always 8 distinct experts. No per-expert device in this TP-only setup.
             hist = self.singleton
         else:
@@ -204,7 +208,9 @@ class Recipe:
                 if counts != tuple(c.kernel_spec.attributes["tokens_per_expert"]):
                     raise ValueError("native dev routing mismatch")
         b = perf_counter()
-        if singleton:
+        if draws:
+            expert = draws.total(hist)
+        elif singleton:
             expert = self.single_price
         else:
             expert = fsum(m * self.expert(c, flag, h) for h, (c, m, flag) in zip(hist, self.moe))

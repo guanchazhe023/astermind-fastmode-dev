@@ -36,6 +36,7 @@ class Client:
                 str(cfg["block_count"]),
                 str(cfg["pp"]),
                 cfg.get("catalog") or "",
+                "single" if cfg.get("local_single") else "",
             ],
             cwd=cfg["dev"],
             env=env,
@@ -46,6 +47,12 @@ class Client:
         )
         try:
             self.info = self.receive()
+            self.single = None
+            if cfg.get("local_single"):
+                from .single import Single
+
+                self.single = Single(**self.info.pop("single"))
+                self.info["local_single_through"] = self.single.last
         except BaseException:
             self.close()
             raise
@@ -58,15 +65,23 @@ class Client:
         return json.loads(line)
 
     def quote(self, rows, i):
+        if getattr(self, "single", None) is not None:
+            result = self.single.one(rows, i)
+            if result is not None:
+                return result
         self.process.stdin.write(json.dumps([rows, i]) + "\n")
         self.process.stdin.flush()
         return self.receive()
 
-    def vector(self, h, seq, k, budget, wire):
-        self.process.stdin.write(json.dumps([h, seq, k, budget, wire, self.lean]) + "\n")
+    def vector(self, h, seq, k, budget, wire, forward=False):
+        if getattr(self, "single", None) is not None:
+            result = self.single.vector(h, seq, k, budget, wire, forward)
+            if result is not None:
+                return result
+        self.process.stdin.write(json.dumps([h, seq, k, budget, wire, self.lean, forward]) + "\n")
         self.process.stdin.flush()
         value = self.receive()
-        if self.lean:
+        if self.lean and not forward:
             return [
                 {"device_ps": ps, "inside": dt, "kind": "build" if built else "update"}
                 for ps, dt, built in value
@@ -163,9 +178,10 @@ class Replay:
         self.backend = worker.backend
         self.limit = None
         self.last_decode = None
-        self.scheduler = (StorageScheduling if worker.storage_enabled else Scheduling)(
-            self, cfg["scheduler"]
-        )
+        self.reuse_probe = cfg.get("reuse_probe", False)
+        self.interior_step = cfg.get("interior_step", False)
+        self.probe = None
+        self.scheduler = (StorageScheduling if worker.storage_enabled else Scheduling)(self, cfg["scheduler"])
         self.backend.compute.predict = self.predict
         self.raw_plan = self.backend.plan_cell_batch
         self.raw_finish = self.backend.complete_step
@@ -180,7 +196,11 @@ class Replay:
         self.t = clock()
         self.scheduler.decision = "native"
         self.at = now.ticks
-        step, plan = self.raw_plan(now)
+        try:
+            step, plan = self.raw_plan(now)
+        finally:
+            # A prediction cannot survive this specific plan invocation.
+            self.probe = None
         self.issued = clock()
         return step, plan
 
@@ -200,7 +220,16 @@ class Replay:
         n = sum(r[1] for r in rows)
         logits = len(rows)
         b = clock()
-        meta = self.client.quote(rows, seq)
+        meta = None
+        if self.probe is not None:
+            ids = tuple(r.request_id for r in step.schedule.requests)
+            probe, self.probe = self.probe, None
+            meta = probe.take(seq, ids, rows, self.at)
+            if meta is not None:
+                meta = dict(meta, forwarded=True, prior_link=probe.prior_link)
+            self.counts["probe_hit" if meta is not None else "probe_rejected"] += 1
+        if meta is None:
+            meta = self.client.quote(rows, seq)
         end = clock()
         local, remote, hit, ring, flow = self.wire.quote(n, logits)
         ticks = (meta["device_ps"] + local + remote) * 10**6
@@ -220,7 +249,7 @@ class Replay:
             flow=flow,
             schedule=t - self.t,
             input=b - t,
-            link=end - b,
+            link=end - b + meta.get("prior_link", 0),
             wire=clock() - end,
             kv_events=len(step.kv_cache_events),
             decision=self.scheduler.decision,
@@ -239,7 +268,7 @@ class Replay:
             finish=stopped - feedback,
             done=end.ticks,
             entry=self.t,
-            elapsed=stopped - self.t,
+            elapsed=stopped - self.t + self.current.get("prior_link", 0),
         )
         if self.current["duration"] != end.ticks - self.at:
             raise RuntimeError("scheduler clock and batch price disagree")
@@ -278,6 +307,8 @@ class Replay:
             self.digest.update(struct.pack("<QQQ", m["device_ps"], local, remote))
             kind = m["kind"]
             self.counts[kind] += 1
+            if m.get("local_single"):
+                self.counts["local_single"] += 1
             self.totals[kind + "_inside"] += m["inside"]
         self.totals["schedule"] += before_wire - start
         self.totals["wire"] += quoted - before_wire
@@ -291,8 +322,12 @@ class Replay:
             print(json.dumps(m), file=self.out)
         elif self.digest:
             self.digest.update(struct.pack("<QQQ", m["device_ps"], m["local_ps"], m["remote_ps"]))
+        if m.get("transferred"):
+            self.counts["transferred"] += 1
         self.counts[m["decision"]] += 1
         self.counts[m["kind"]] += 1
+        if m.get("local_single"):
+            self.counts["local_single"] += 1
         self.counts["wire_hits"] += int(m["wire_hit"])
         self.counts["runs"] += int(m.get("position") == 0)
         self.totals["build_inside" if m["kind"] == "build" else "update_inside"] += m["inside"]

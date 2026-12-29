@@ -12,7 +12,7 @@ from unittest.mock import Mock
 from astermind.engine.clock import Time
 from astermind.engine.comm.flow_allocator import FlowAllocator
 
-from .burst import advance
+from .burst import advance, Probe
 from .fleet import expand
 from .residency import Frontier
 from .wire import Wire, makespan
@@ -129,6 +129,58 @@ class Grant(unittest.TestCase):
 
         x.client = SimpleNamespace(vector=quote)
         return x
+
+    def test_forwarded_exact_step(self):
+        for changed in (0, 1, 2, 3, None):
+            p = Probe(7, ("r",), [8], 2, 22, {"device_ps": 25})
+            q = [9, ("r",), [["decode", 1, 10, 0, 1]], 22]
+            if changed is not None:
+                q[changed] = [10, ("s",), [["decode", 1, 11, 0, 1]], 23][changed]
+                self.assertIsNone(p.take(*q))
+            else:
+                self.assertEqual(p.take(*q)["device_ps"], 25)
+            self.assertIsNone(p.take(9, ("r",), [["decode", 1, 10, 0, 1]], 22))
+
+    def test_forward_tie_is_only_a_price(self):
+        x = self.fixture(22 * 10**6)
+        x.reuse_probe = True
+        x.client.vector = lambda *a: [
+            dict(device_ps=7, inside=0.0),
+            dict(device_ps=9, inside=0.0, over_budget=True),
+        ]
+        self.assertEqual(advance(x, Time.from_ticks(0)).ticks, 0)
+        x.scheduler.commit.assert_not_called()
+        self.assertEqual(x.probe.take(7, ("r",), [["decode", 1, 8, 0, 1]], 0)["device_ps"], 7)
+
+    def test_single_interior_stops_before_tie(self):
+        x = self.fixture(22 * 10**6)
+        x.reuse_probe = x.interior_step = True
+        x.counts = Counter()
+        x.client.vector = lambda *a: [
+            dict(device_ps=7, inside=0.0),
+            dict(device_ps=9, inside=0.0, over_budget=True),
+        ]
+        self.assertEqual(advance(x, Time.from_ticks(0)).ticks, 10 * 10**6)
+        x.scheduler.commit.assert_called_once_with(1, Time.from_ticks(10 * 10**6))
+        self.assertEqual(x.counts["interior_step"], 1)
+        self.assertEqual(x.probe.take(8, ("r",), [["decode", 1, 9, 0, 1]], 10 * 10**6)["device_ps"], 9)
+        y = self.fixture(10 * 10**6)
+        y.reuse_probe = y.interior_step = True
+        y.client.vector = lambda *a: [dict(device_ps=7, inside=0.0, over_budget=True)]
+        self.assertEqual(advance(y, Time.from_ticks(0)).ticks, 0)
+        y.scheduler.commit.assert_not_called()
+
+    def test_forward_after_grant(self):
+        x = self.fixture(35 * 10**6)
+        x.reuse_probe = True
+        x.client.vector = lambda *a: [
+            dict(device_ps=7, inside=0.0),
+            dict(device_ps=9, inside=0.0),
+            dict(device_ps=10, inside=0.0, over_budget=True),
+        ]
+        self.assertEqual(advance(x, Time.from_ticks(0)).ticks, 22 * 10**6)
+        self.assertEqual(x.i, 9)
+        self.assertEqual(x.probe.take(9, ("r",), [["decode", 1, 10, 0, 1]], 22 * 10**6)["device_ps"], 10)
 
     def test_strict_tie_no_commit_for_one(self):
         x = self.fixture(22 * 10**6)

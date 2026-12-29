@@ -32,6 +32,7 @@ class InlineRuntime:
         self.stack.callback(_owner.release)
         self.page_numbers = [] if share_page_numbers else None
         self.baseline = None
+        self.pd_destinations = {}
         from src.serving.backend.case_model_info import HardwareInputs
         self.hardware = HardwareInputs()
         self.tables = {}
@@ -80,6 +81,7 @@ class InlineRuntime:
         self.watches.clear()
         self.identities.clear()
         self.manifests.clear()
+        self.pd_destinations.clear()
         self.tables.clear()
 
     def environment(self, **values):
@@ -147,6 +149,8 @@ class InlineRuntime:
         if self.page_numbers is not None:
             pool = control.scheduler.kv_cache_manager.block_pool
             self._share_page_numbers(pool.blocks)
+        if control.config.is_decode_only:
+            self.pd_destinations[control.config.pool_name] = control
         control.runtime_info["bootstrap"] = "in-process SDK Python; guarded CpuPlatform"
         return backend, control, baseline
 
@@ -169,5 +173,6 @@ class InlineRuntime:
 
     def close(self):
         self.page_numbers = None
+        self.pd_destinations.clear()
         self.tables.clear()
         self.stack.close()

@@ -45,3 +45,41 @@ extern "C" int expert_draws(const char *prefix, int tokens, int *histogram) {
     }
     return 0;
 }
+
+// Batch the existing seeded draws for all TP groups. Return the full
+// histograms as well as the three sufficient statistics used by block-FP8.
+extern "C" int expert_stats(const char **heads, const char **tails, int groups,
+                            const char *seq, const char *prefix, const char *suffix,
+                            int tokens, int tile, int *records) {
+    if (!heads || !tails || !prefix || !suffix || !seq || !records ||
+        groups < 1 || groups > 21 || tile <= 0 || tokens < 1 || tokens > 8192) return 1;
+    constexpr char hex[] = "0123456789abcdef";
+    char key[1024];
+    const auto n = std::strlen(prefix), m = std::strlen(suffix);
+    if (n + m + 65 > sizeof(key)) return 2;
+    std::memcpy(key, prefix, n);
+    std::memcpy(key + n + 64, suffix, m + 1);
+    for (int j = 0; j < groups; ++j) {
+        SHA256_CTX ctx;
+        unsigned char out[32];
+        if (!SHA256_Init(&ctx) || !heads[j] || !tails[j] ||
+            !SHA256_Update(&ctx, heads[j], std::strlen(heads[j])) ||
+            !SHA256_Update(&ctx, seq, std::strlen(seq)) ||
+            !SHA256_Update(&ctx, tails[j], std::strlen(tails[j])) ||
+            !SHA256_Final(out, &ctx)) return 3;
+        for (int i = 0; i < 32; ++i) {
+            key[n+2*i] = hex[out[i] >> 4];
+            key[n+2*i+1] = hex[out[i] & 15];
+        }
+        int *r = records + j * 259;
+        std::memset(r, 0, 259 * sizeof(int));
+        if (expert_draws(key, tokens, r+3)) return 4;
+        for (int i = 3; i < 259; ++i) {
+            const int count = r[i];
+            r[0] += count != 0;
+            r[1] += (count + tile - 1) / tile;
+            if (count > r[2]) r[2] = count;
+        }
+    }
+    return 0;
+}
