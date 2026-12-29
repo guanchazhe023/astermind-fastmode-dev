@@ -9,12 +9,12 @@ p="$dir/p$pp"
 test -s "$p.cat" && test -s "$p.classes"
 run() { bash "$here/run.sh" "$@"; }
 opts=(--pp "$pp" --workload "$here/workloads/arrivals.json")
-run full "$p-full" "${opts[@]}" --scheduler native
-run project "$p-online" "${opts[@]}" --scheduler native
+run fast_mode --private-trace --expert-scope stage --reference "$p-full" "${opts[@]}" --scheduler native
+run fast_mode --private-trace --expert-scope stage "$p-online" "${opts[@]}" --scheduler native
 export SYSPRISM_EXPERT_CLASSES="$p.classes"
 for sched in native burst;do
-    run project "$p-$sched" "${opts[@]}" --catalog "$p.cat" --scheduler "$sched"
-    run project "$p-stable-$sched" --pp "$pp" --workload "$here/workloads/stable.json" \
+    run fast_mode --private-trace --expert-scope stage "$p-$sched" "${opts[@]}" --catalog "$p.cat" --scheduler "$sched"
+    run fast_mode --private-trace --expert-scope stage "$p-stable-$sched" --pp "$pp" --workload "$here/workloads/stable.json" \
       --scheduler "$sched" --catalog "$p.cat" --delivery first_then_rest
 done
 PYTHONPATH="$here/../.." "$python" - "$p" <<'PY'

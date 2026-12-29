@@ -1,10 +1,10 @@
 # Prefill 和 Mixed 的在线模板
 
-`Huangjinwen-Decode-PM` 只在 `run.sh project`（包括 `variant.sh replay`）自动开启本路径，限 GLM-5.3 FP8、H200、TP8、PP2 或 PP4、DP1。其他入口沿用 [基础分支的实现](PARALLEL.md)。两版共用 Decode 表，均保留原来的 8192 完整块优化。
+`Huangjinwen-Decode-PM` 只在 `run.sh fast_mode` 及 `run.sh fast_mode --private-trace`（包括 `variant.sh replay`）自动开启本路径，限 GLM-5.3 FP8、H200、TP8、PP2 或 PP4、DP1。其他入口沿用 [基础分支的实现](PARALLEL.md)。两版共用 Decode 表，均保留原来的 8192 完整块优化。
 
 ## 一批有多条 Prefill 时
 
-例如 3 条 Decode 加两条长度为 31 的 Prefill，共 65 个新 Token。模板按总请求数 5、Mixed、长且不能被 4 整除来选。换成 1 条 Decode 和 4 条长度为 16 的 Prefill，仍可使用这个结构。每批用 vLLM 对应的输入打包逻辑确定请求顺序，重填每条请求的查询和 KV 长度、索引分块、TopK、输出行位置以及矩阵行数。调用 dev 重新选择动态 Kernel 规格和 tiling，各 PP 段按当前步重算专家分布与耗时。通信由原有网络模型处理。
+例如 3 条 Decode 加两条长度为 31 的 Prefill，共 65 个新 Token。模板按总请求数 5、Mixed、长且不能被 4 整除来选。换成 1 条 Decode 和 4 条长度为 16 的 Prefill，仍可使用这个结构。每批用 vLLM 对应的输入打包逻辑确定请求顺序，重填每条请求的查询和 KV 长度、索引分块、TopK、输出行位置以及矩阵行数。调用 dev 重新选择动态 Kernel 规格和 tiling，默认按当前步生成一份专家负载，各段共享，`--expert-scope stage` 按实际 Rank 分段采样。通信由原有网络模型处理。
 
 ## 首次使用和回退
 
@@ -25,4 +25,4 @@ for pp in 2 4; do
 done
 ```
 
-第一组逐批核对完整 78 层的设备时间、通信操作及 Rank 顺序，并要求末两例走回退。第二组逐项核对在线三层的关键路径 KernelSpec 和价格。实际事件回放的配对命令见 [分支对照](PARALLEL.md#对照分支入口)。这些检查只覆盖测试样例和固定的模拟器配置，未覆盖所有输入组合或真实 GPU 测量。
+两个验证命令按原生分段采样。第一组逐批核对完整 78 层的设备时间、通信操作及 Rank 顺序，并要求末两例走回退。第二组逐项核对在线三层的关键路径 KernelSpec 和价格。实际事件回放的配对命令见 [分支对照](PARALLEL.md#对照分支入口)。这些检查只覆盖测试样例和固定的模拟器配置，未覆盖所有输入组合或真实 GPU 测量。

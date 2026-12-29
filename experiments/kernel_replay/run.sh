@@ -14,8 +14,8 @@ export MIDLAYER_VLLM030_SOURCE="$ORBITServe_VLLM030_SOURCE" MIDLAYER_VLLM030_PYT
 export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 PYTHONDONTWRITEBYTECODE=1
 export HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 VLLM_TARGET_DEVICE=cpu VLLM_PLUGINS='' VLLM_NO_USAGE_STATS=1 VLLM_LOGGING_LEVEL=ERROR
 export ORBITServe_GLM53_MEMORY_PROJECTION="$folder/projection.json"
-unset PYTHONOPTIMIZE ASTERMIND_SYSPRISM_REPLAY
-if [[ ${1:-} == probe_shapes || ${1:-} == paired_shapes || ${1:-} == matrix || ${1:-} == probe_v4 || ${1:-} == bench_decode || ${1:-} == validate_bindings || ${1:-} == check_boundaries || ${1:-} == length_prices ]]; then
+unset PYTHONOPTIMIZE
+if [[ ${1:-} == probe_shapes || ${1:-} == paired_shapes || ${1:-} == check_shared || ${1:-} == matrix || ${1:-} == probe_v4 || ${1:-} == bench_decode || ${1:-} == validate_bindings || ${1:-} == check_boundaries || ${1:-} == length_prices ]]; then
   script="$1"
   shift
   cd "$SYSPRISM_SRC"
@@ -83,12 +83,13 @@ if [[ ${1:-} == experts ]]; then
   export PYTHONPATH=".:$folder:$ORBITServe_VLLM030_SOURCE"
   exec "$P" -B "$folder/expert_profiles.py" "$input" "$output" "$@"
 fi
-if [[ ${1:-} == parallel ]]; then
-  shift
-  exec "$P" -B -m experiments.kernel_replay.parallel_run "$@"
+if [[ ${1:-} != fast_mode ]]; then
+  echo "Use run.sh fast_mode OUTPUT [--config SCENARIO] for Decode replay" >&2
+  exit 2
 fi
-if [[ ${1:-} == builtin ]]; then
+shift
+if [[ ${1:-} == --private-trace ]]; then
   shift
-  exec "$P" -B -m experiments.kernel_replay.builtin "$@"
+  exec "$P" -B -m experiments.kernel_replay.run "$@"
 fi
-exec "$P" -B -m experiments.kernel_replay.run "$@"
+exec "$P" -B -m experiments.kernel_replay.parallel_run "$@"

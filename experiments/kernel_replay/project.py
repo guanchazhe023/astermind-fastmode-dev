@@ -16,7 +16,7 @@ from update import Recipe
 
 
 class Projection:
-    def __init__(self, layout):
+    def __init__(self, layout, *, batch_experts=False):
         if (layout.dp, layout.ep) != (1, 1):
             raise ValueError("use the distributed projector for sharded experts")
         self.layout = layout
@@ -24,6 +24,7 @@ class Projection:
         target = Native(layout)
         donor = Layout(layout.tp, 2, block_count=layout.block_count, block_size=layout.block_size)
         d = self.device = Native(donor, (("full", "shared", "full"), 1, [2, 1]))
+        d.batch_experts = batch_experts
         d.project = d.compact = True
         d.original = target.original
         d.pp = layout.pp
@@ -58,21 +59,24 @@ class Projection:
             r = Recipe(d, sum(x[1] for x in rows), self.mode if pure else "state")
             r.train(z, 0)
         # train(0) subtracted the donor prices. Replace every routed call
-        # with its real TP group's price using dev's own invocation identity.
+        # under the selected routing assumption. Preserve each real TP rank
+        # and its own launch/cost rules even when the load vector is shared.
         experts = []
+        shared = r.histogram(seq, 0) if d.batch_experts else None
         for j, (call, mult, flag) in enumerate(r.moe):
             rank = j * d.tp
-            h = r.histogram(seq, rank)
+            h = shared if shared is not None else r.histogram(seq, rank)
+            donor_matches = rank == call.rank and (not d.batch_experts or rank == 0)
             s = call.kernel_spec
             old = z.predictions[call.call_id].t_total_s
-            if rank == call.rank and tuple(s.attributes["tokens_per_expert"]) != h:
+            if donor_matches and tuple(s.attributes["tokens_per_expert"]) != h:
                 raise ValueError("donor and target routing identities differ")
             attrs = dict(s.attributes, tokens_per_expert=h, local_tokens_per_expert=h)
             c = SimpleNamespace(
                 rank=rank, kernel_spec=replace(s, attributes=attrs), source_launches=call.source_launches
             )
             price = r.expert(c, flag, h)
-            if rank == call.rank and abs(old - price) > 1e-14:
+            if donor_matches and abs(old - price) > 1e-14:
                 raise ValueError("unsupported routed expert price")
             r.moe[j] = c, mult, flag
             experts.append(price)

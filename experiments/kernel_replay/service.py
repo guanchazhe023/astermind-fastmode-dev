@@ -27,12 +27,16 @@ def serve(mode):
         "chunks": "compact",
         "ordered": "compact",
     }.get(mode, 7)
+    scope = sys.argv[7] if len(sys.argv) > 7 else ("batch" if mode == "project" else "stage")
+    if scope not in ("stage", "batch") or (scope == "batch" and mode != "project"):
+        raise ValueError("invalid expert routing scope")
     if mode == "project":
         from layout import Layout
         from project import Projection
 
         price = Projection(
-            Layout(8, int(sys.argv[4]), block_size=int(sys.argv[2]), block_count=int(sys.argv[3]))
+            Layout(8, int(sys.argv[4]), block_size=int(sys.argv[2]), block_count=int(sys.argv[3])),
+            batch_experts=scope == "batch",
         )
         device = price.device
     else:
@@ -94,6 +98,7 @@ def serve(mode):
                 "tree": dev_tree,
                 "catalog": catalog,
                 "mode": mode,
+                "expert_scope": scope,
                 "layers": device.original,
                 "stages": device.stages,
                 "weights": device.weights,
@@ -108,18 +113,15 @@ def serve(mode):
             if len(request) == 2:
                 value = price(*request)
             else:
-                h, seq, k, budget, wire, lean = request[:6]
-                forward = len(request) == 7 and request[-1] is True
+                h, seq, k, budget, wire, lean = request
                 value = []
                 for i in range(k):
                     m = price([["decode", 1, n + i, 0, 1] for n in h], seq + i)
                     if budget is not None:
                         budget -= m["device_ps"] + wire
                         if budget < 0:
-                            if forward:
-                                value.append(dict(m, over_budget=True))
                             break
-                    if lean and not forward:
+                    if lean:
                         value.append([m["device_ps"], m["inside"], m["kind"] == "build"])
                     else:
                         value.append(m)

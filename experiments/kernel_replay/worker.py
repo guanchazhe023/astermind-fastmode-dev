@@ -37,6 +37,7 @@ class Client:
                 str(cfg["pp"]),
                 cfg.get("catalog") or "",
                 "single" if cfg.get("local_single") else "",
+                cfg.get("expert_scope", "batch" if cfg["mode"] == "project" else "stage"),
             ],
             cwd=cfg["dev"],
             env=env,
@@ -73,15 +74,15 @@ class Client:
         self.process.stdin.flush()
         return self.receive()
 
-    def vector(self, h, seq, k, budget, wire, forward=False):
+    def vector(self, h, seq, k, budget, wire):
         if getattr(self, "single", None) is not None:
-            result = self.single.vector(h, seq, k, budget, wire, forward)
+            result = self.single.vector(h, seq, k, budget, wire)
             if result is not None:
                 return result
-        self.process.stdin.write(json.dumps([h, seq, k, budget, wire, self.lean, forward]) + "\n")
+        self.process.stdin.write(json.dumps([h, seq, k, budget, wire, self.lean]) + "\n")
         self.process.stdin.flush()
         value = self.receive()
-        if self.lean and not forward:
+        if self.lean:
             return [
                 {"device_ps": ps, "inside": dt, "kind": "build" if built else "update"}
                 for ps, dt, built in value
@@ -159,6 +160,7 @@ class Replay:
             if cfg["mode"] == "pages":
                 raise ValueError("cannot share approximate page prices")
             key = tuple(cfg[k] for k in ("dev", "mode", "pp", "block_size", "block_count"))
+            key += (cfg.get("expert_scope", "batch" if cfg["mode"] == "project" else "stage"),)
             if key in pool:
                 self.cold = False
             else:
@@ -178,9 +180,7 @@ class Replay:
         self.backend = worker.backend
         self.limit = None
         self.last_decode = None
-        self.reuse_probe = cfg.get("reuse_probe", False)
         self.interior_step = cfg.get("interior_step", False)
-        self.probe = None
         self.scheduler = (StorageScheduling if worker.storage_enabled else Scheduling)(self, cfg["scheduler"])
         self.backend.compute.predict = self.predict
         self.raw_plan = self.backend.plan_cell_batch
@@ -196,11 +196,7 @@ class Replay:
         self.t = clock()
         self.scheduler.decision = "native"
         self.at = now.ticks
-        try:
-            step, plan = self.raw_plan(now)
-        finally:
-            # A prediction cannot survive this specific plan invocation.
-            self.probe = None
+        step, plan = self.raw_plan(now)
         self.issued = clock()
         return step, plan
 
@@ -220,16 +216,7 @@ class Replay:
         n = sum(r[1] for r in rows)
         logits = len(rows)
         b = clock()
-        meta = None
-        if self.probe is not None:
-            ids = tuple(r.request_id for r in step.schedule.requests)
-            probe, self.probe = self.probe, None
-            meta = probe.take(seq, ids, rows, self.at)
-            if meta is not None:
-                meta = dict(meta, forwarded=True, prior_link=probe.prior_link)
-            self.counts["probe_hit" if meta is not None else "probe_rejected"] += 1
-        if meta is None:
-            meta = self.client.quote(rows, seq)
+        meta = self.client.quote(rows, seq)
         end = clock()
         local, remote, hit, ring, flow = self.wire.quote(n, logits)
         ticks = (meta["device_ps"] + local + remote) * 10**6
@@ -249,7 +236,7 @@ class Replay:
             flow=flow,
             schedule=t - self.t,
             input=b - t,
-            link=end - b + meta.get("prior_link", 0),
+            link=end - b,
             wire=clock() - end,
             kv_events=len(step.kv_cache_events),
             decision=self.scheduler.decision,
@@ -268,7 +255,7 @@ class Replay:
             finish=stopped - feedback,
             done=end.ticks,
             entry=self.t,
-            elapsed=stopped - self.t + self.current.get("prior_link", 0),
+            elapsed=stopped - self.t,
         )
         if self.current["duration"] != end.ticks - self.at:
             raise RuntimeError("scheduler clock and batch price disagree")
@@ -330,6 +317,9 @@ class Replay:
             self.counts["local_single"] += 1
         self.counts["wire_hits"] += int(m["wire_hit"])
         self.counts["runs"] += int(m.get("position") == 0)
+        if m["kind"] in ("shape", "shape_cold"):
+            for field in ("shape_build", "bind", "kernels", "moe", "inside"):
+                self.totals["pm_" + field] += m[field]
         self.totals["build_inside" if m["kind"] in ("build", "shape_fallback") else "update_inside"] += m["inside"]
         for k in ("elapsed", "wire", "link", "schedule", "finish", "dag"):
             self.totals[k] += m[k]

@@ -11,7 +11,7 @@ run length_prices "$p.cat" "$p.lut" --limit 65536 >"$p.lengths"
 for i in 1 2 3;do
     for mode in off on;do
         if [[ $mode == on ]];then export SYSPRISM_LENGTH_PRICES="$p.lut";else unset SYSPRISM_LENGTH_PRICES;fi
-        run project "$p-$mode-$i" --pp "$pp" --workload "$here/workloads/stable.json" --summary \
+        run fast_mode --private-trace "$p-$mode-$i" --pp "$pp" --workload "$here/workloads/stable.json" --summary \
             --catalog "$p.cat" --delivery first_then_rest --scheduler burst --no-trace --count-outputs
     done
 done

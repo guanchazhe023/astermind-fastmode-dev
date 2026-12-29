@@ -15,7 +15,10 @@ class Draws:
         self.suffix = f":{rt.distribution}:None:None:".encode()
         self.recipe = recipe
         self.w = recipe.width
-        self.n = len(recipe.moe)
+        self.shared = getattr(recipe.device, "batch_experts", False)
+        self.n = 1 if self.shared else len(recipe.moe)
+        if self.shared and recipe.moe[0][0].rank != 0:
+            raise ValueError("shared expert sampling requires the first TP group")
         self.buf = (c.c_int * (self.n * 259))()
         parts, self.kinds, tiles = [], [], set()
         for call, n, flag in recipe.moe:
@@ -46,7 +49,7 @@ class Draws:
         if len(tiles) != 1:
             raise ValueError("inconsistent expert tile")
         self.tile = tiles.pop()
-        self.heads, self.tails = [(c.c_char_p * self.n)(*x) for x in zip(*parts, strict=True)]
+        self.heads, self.tails = [(c.c_char_p * self.n)(*x) for x in zip(*parts[: self.n], strict=True)]
 
     def sample(self, seq):
         if self.fn(
@@ -67,7 +70,7 @@ class Draws:
         r = self.recipe
         terms = []
         for j, (call, mult, flag) in enumerate(r.moe):
-            i = 259 * j
+            i = 0 if self.shared else 259 * j
             if self.kinds[j] == "naive":
                 key = flag, buf[i]
             elif self.kinds[j] == "aligned":

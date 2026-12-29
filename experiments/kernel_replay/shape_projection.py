@@ -228,11 +228,12 @@ class Template:
                     metadata = metadata_cost(s, pred)
         before = perf_counter()
         moe = []
+        shared = rec.histogram(seq, 0) if d.batch_experts else None
         for j in range(d.pp):
             role = "layer-1:mlp:routed" if not j else "layer-2:mlp:routed"
             c = self.moe[role]
             shape = dict(c.kernel_spec.shape, tokens=T)
-            counts = rec.histogram(seq, j * d.tp)
+            counts = shared if shared is not None else rec.histogram(seq, j * d.tp)
             attrs = dict(c.kernel_spec.attributes, tokens_per_expert=counts, local_tokens_per_expert=counts)
             s = replace(c.kernel_spec, shape=shape, attributes=attrs)
             launches = select_prepared_expert_source_launches(
@@ -317,7 +318,9 @@ class ShapeProjection:
         cold = sk not in self.templates
         if cold:
             self.templates[sk] = Template(self.projection.device, sk)
+        build_s = perf_counter() - start if cold else 0.0
         response = self.templates[sk].price(rows, seq)
+        response["shape_build"] = build_s
         response["inside"] = perf_counter() - start
         response["kind"] = "shape_cold" if cold else "shape"
         return response

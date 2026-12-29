@@ -12,7 +12,7 @@ from unittest.mock import Mock
 from astermind.engine.clock import Time
 from astermind.engine.comm.flow_allocator import FlowAllocator
 
-from .burst import advance, Probe
+from .burst import advance
 from .fleet import expand
 from .residency import Frontier
 from .wire import Wire, makespan
@@ -60,6 +60,7 @@ class Network(unittest.TestCase):
         w.ports = [tuple((i, i + 8) for i in range(8))]
         w.across = True
         w.cache = {}
+        w.pp_budgets = {}
         w.repeat = False
         w.version = None
         return w
@@ -81,6 +82,24 @@ class Network(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             w.quote(4, 2)
 
+    def test_pp_budget_excludes_logits_and_expires_with_frame(self):
+        w = self.wire()
+        lookup = w.frame.router.route = Mock(side_effect=w.frame.router.route)
+        a = w.quote(4, 1)
+        b = w.quote(4, 3)
+        self.assertEqual(lookup.call_count, 8)
+        self.assertEqual(a[1], b[1])
+        self.assertNotEqual(a[0], b[0])
+        w.quote(5, 1)
+        self.assertEqual(lookup.call_count, 16)
+        w.frame.state_version.return_value = 2
+        w.frame.runtime.capacities["shared"] /= 2
+        self.assertEqual(w.quote(4, 1)[1], 2 * a[1])
+        self.assertEqual(lookup.call_count, 24)
+        w.across = False
+        w.quote(4, 1)
+        self.assertEqual(lookup.call_count, 32)
+
     def test_identical_waves(self):
         w = self.wire()
         a = w.quote(5, 2)
@@ -89,6 +108,70 @@ class Network(unittest.TestCase):
         b = w.quote(5, 2)
         self.assertEqual(a[:2], b[:2])
         self.assertEqual(len(w.out.getvalue().splitlines()), 3)
+
+
+class FastEntry(unittest.TestCase):
+    def test_public_fast_and_legacy_options(self):
+        from .parallel_run import fixture, SimulationConfig
+
+        for tp, pp, dp, pd in ((2, 4, 1, False), (1, 1, 8, False), (4, 1, 2, True)):
+            cfg = fixture(tp, pp, dp, pd, None)
+            cfg.update(compute_mode="fast_mode")
+            self.assertEqual(SimulationConfig.model_validate(cfg).compute_mode, "fast_mode")
+            with self.assertRaisesRegex(ValueError, "legacy timing"):
+                SimulationConfig.model_validate(dict(cfg, fast_approximate_decode=True))
+
+
+class WaveReuse(unittest.TestCase):
+    def setUp(self):
+        from .live import WavePlans
+        self.cache = WavePlans()
+        self.pool = SimpleNamespace(name="main", ranks=(0, 1, 2, 3), hardware_id="nvidia_h200")
+        self.owners = {0: "A", 1: "A", 2: "B", 3: "B"}
+
+    def bind(self, ps, size=48, gbps=900, order=(0, 1, 0), parts=(32, 16)):
+        from .live import timed
+        traffic = [
+            [["all_gather", [0, 1], size, "per_rank_input", None, []]],
+            [["send_recv", [0, 2], size, "payload", None, []],
+             ["send_recv", [1, 3], size, "payload", None, []]],
+            [["all_gatherv", [0, 2], 48, "partitioned", None, list(parts)]],
+        ]
+        meta = dict(device_ps=ps, traffic=[traffic, list(order)])
+        baseline = meta.copy()
+        ref = timed(self.pool, baseline, self.owners, gbps)
+        plan = self.cache.bind(self.pool, meta, self.owners, gbps)
+        self.assertEqual(meta, baseline)
+        for tag, call in ref.calls.items():
+            current = plan.calls[tag]
+            self.assertEqual(current.duration, call.duration)
+            self.assertEqual(current.rank, call.rank)
+            if call.transfer:
+                self.assertEqual(call.transfer.bytes, current.transfer.bytes)
+                self.assertEqual(tuple(call.transfer.partition_bytes), tuple(current.transfer.partition_bytes))
+        self.assertEqual([(key, list(sorted(deps)), i) for key, deps, i, _ in ref.logical],
+                         [(key, deps, i) for key, deps, i, _ in plan.logical])
+        return plan
+
+    def test_device_price_is_dynamic_and_barriers_are_shared(self):
+        a, b = self.bind(5), self.bind(17)
+        self.assertIs(a.logical.indexed, b.logical.indexed)
+        self.assertIs(a.calls["wave-1-0"], b.calls["wave-1-0"])
+        self.assertEqual(a.logical.service_ticks[0], 5 * 10**6)
+        self.assertEqual(b.logical.service_ticks[0], 17 * 10**6)
+        self.assertEqual(b.logical.indexed.counts, (0, 1, 1, 1, 2))
+        self.assertEqual((self.cache.builds, self.cache.hits), (1, 1))
+
+    def test_transfer_signature_and_placement(self):
+        self.bind(7)
+        self.bind(7, size=49)
+        self.bind(7, size=49, gbps=450)
+        self.bind(7, order=(2,))
+        self.bind(7, order=(2,), parts=(16, 32))
+        self.owners[2] = "A"
+        local = self.bind(7, order=(2,), parts=(16, 32))
+        self.assertFalse(any(c.transfer for c in local.calls.values()))
+        self.assertEqual((self.cache.builds, self.cache.hits), (6, 0))
 
 
 class Grant(unittest.TestCase):
@@ -130,57 +213,18 @@ class Grant(unittest.TestCase):
         x.client = SimpleNamespace(vector=quote)
         return x
 
-    def test_forwarded_exact_step(self):
-        for changed in (0, 1, 2, 3, None):
-            p = Probe(7, ("r",), [8], 2, 22, {"device_ps": 25})
-            q = [9, ("r",), [["decode", 1, 10, 0, 1]], 22]
-            if changed is not None:
-                q[changed] = [10, ("s",), [["decode", 1, 11, 0, 1]], 23][changed]
-                self.assertIsNone(p.take(*q))
-            else:
-                self.assertEqual(p.take(*q)["device_ps"], 25)
-            self.assertIsNone(p.take(9, ("r",), [["decode", 1, 10, 0, 1]], 22))
-
-    def test_forward_tie_is_only_a_price(self):
-        x = self.fixture(22 * 10**6)
-        x.reuse_probe = True
-        x.client.vector = lambda *a: [
-            dict(device_ps=7, inside=0.0),
-            dict(device_ps=9, inside=0.0, over_budget=True),
-        ]
-        self.assertEqual(advance(x, Time.from_ticks(0)).ticks, 0)
-        x.scheduler.commit.assert_not_called()
-        self.assertEqual(x.probe.take(7, ("r",), [["decode", 1, 8, 0, 1]], 0)["device_ps"], 7)
-
     def test_single_interior_stops_before_tie(self):
         x = self.fixture(22 * 10**6)
-        x.reuse_probe = x.interior_step = True
+        x.interior_step = True
         x.counts = Counter()
-        x.client.vector = lambda *a: [
-            dict(device_ps=7, inside=0.0),
-            dict(device_ps=9, inside=0.0, over_budget=True),
-        ]
         self.assertEqual(advance(x, Time.from_ticks(0)).ticks, 10 * 10**6)
         x.scheduler.commit.assert_called_once_with(1, Time.from_ticks(10 * 10**6))
         self.assertEqual(x.counts["interior_step"], 1)
-        self.assertEqual(x.probe.take(8, ("r",), [["decode", 1, 9, 0, 1]], 10 * 10**6)["device_ps"], 9)
+        self.assertEqual(len(x.records), 1)
         y = self.fixture(10 * 10**6)
-        y.reuse_probe = y.interior_step = True
-        y.client.vector = lambda *a: [dict(device_ps=7, inside=0.0, over_budget=True)]
+        y.interior_step = True
         self.assertEqual(advance(y, Time.from_ticks(0)).ticks, 0)
         y.scheduler.commit.assert_not_called()
-
-    def test_forward_after_grant(self):
-        x = self.fixture(35 * 10**6)
-        x.reuse_probe = True
-        x.client.vector = lambda *a: [
-            dict(device_ps=7, inside=0.0),
-            dict(device_ps=9, inside=0.0),
-            dict(device_ps=10, inside=0.0, over_budget=True),
-        ]
-        self.assertEqual(advance(x, Time.from_ticks(0)).ticks, 22 * 10**6)
-        self.assertEqual(x.i, 9)
-        self.assertEqual(x.probe.take(9, ("r",), [["decode", 1, 10, 0, 1]], 22 * 10**6)["device_ps"], 10)
 
     def test_strict_tie_no_commit_for_one(self):
         x = self.fixture(22 * 10**6)
