@@ -1,0 +1,1 @@
+{"schema": "h200-glm53-native-projection-v1", "model_config_sha256": "3ac72612095574542f7fff847ada8e59d9199dd8af44bdf625d7e02615572e69", "hardware": "nvidia_h200", "additional_non_kv_reserve_bytes_per_rank": 2147483648}
