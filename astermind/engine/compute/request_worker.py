@@ -249,6 +249,12 @@ class RequestWorker(ServingScheduler):
             if enter is not None:
                 enter()
 
+        import os
+        replay = os.getenv("ASTERMIND_SYSPRISM_REPLAY")
+        if replay:
+            from experiments.kernel_replay.worker import install
+            install(self, replay)
+
     def storage_rpc(self, name, *args):
         return getattr(self.backend.control, name)(*args)
 
@@ -464,6 +470,9 @@ class RequestWorker(ServingScheduler):
 
     def prepare_next(self, previous, until, pending):
         """Overlap another Cell's work without publishing a future result."""
+        if hasattr(self, "kernel_replay"):
+            # The experimental grant path owns its own strict lookahead.
+            return
         wake = self.loop.next_at
         if (self._prefix is not None or self._inflight is None or self._closed
                 or wake is None or wake >= until or previous["next_at"] != wake
@@ -522,6 +531,8 @@ class RequestWorker(ServingScheduler):
                 and self.batch_executor._on_batch_boundary is None and not self.fast_plans):
             self._grant_limit = limit
             self.backend.commit_private = self._commit_private
+        if hasattr(self, "kernel_replay"):
+            self.kernel_replay.limit = limit
         try:
             loop.run_before(limit, self._pause)
         finally:
