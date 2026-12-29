@@ -1,6 +1,7 @@
 """SysPrism GLM-5.3 device-only reference for an isolated process."""
 
 import math
+import os
 import re
 from collections import Counter
 from dataclasses import replace
@@ -8,6 +9,7 @@ from functools import wraps
 from time import perf_counter
 
 import adapter as a
+from moe_reuse import ExpertCache
 from evaluation.serving.simulation import case_config
 from src.kernel.kernel_spec import KernelCost
 from src.serving.execution import ServingExecutionContext
@@ -60,6 +62,8 @@ class Device:
     def __init__(self, size=78, block_size=16, block_count=109941, pp=2, *, tp=8):
         self.geometry = {"block_size": block_size, "block_count": block_count}
         self.tp = tp
+        self.fast_moe = os.environ.get("GLM53_MOE_FAST", "1") != "0"
+        self.expert_cache = ExpertCache()
         if (size not in (78, "compact") and (tp != 8 or pp not in (2, 4))) or size not in (3, 7, 78, "compact") or (size == 3 and pp != 2):
             raise ValueError("supports PP2/PP4 and the PP2 three-layer diagnostic")
         self.pp = pp

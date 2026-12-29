@@ -35,7 +35,7 @@ def full_batch(device, rows, seq, independent=False):
         key = (spec, c.source_launches, c.rank // device.tp if independent else None)
         cost = next((price for sig, price in seen if sig == key), None)
         if cost is None:
-            cost = kp._predict_bound_fp8_source_call(bound, recipe.predict)
+            cost = kp._predict_bound_fp8_source_call(bound, recipe.predict_expert)
             seen.append((key, cost))
         predictions[c.call_id] = cost
     if not seen:
@@ -44,7 +44,7 @@ def full_batch(device, rows, seq, independent=False):
         def evaluate(spec, hw, method, *, memory_bindings):
             if hw != recipe.hw or method != "two_step" or memory_bindings is not None:
                 raise ValueError("unexpected expert evaluation context")
-            return recipe.predict(spec)
+            return recipe.predict_expert(spec)
         kp._price_glm_concurrent_w1(calls, predictions, device.plan.hardware, evaluate)
     # DAG dependencies and stream assignments are unchanged. Recompute the critical path.
     timeline = build_execution_timeline(plan, predictions)

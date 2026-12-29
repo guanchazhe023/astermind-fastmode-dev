@@ -69,7 +69,8 @@ def contract(device):
     here = Path(__file__).parent
     local = {
         name: sha256((here / name).read_bytes()).hexdigest()
-        for name in ("adapter.py", "device.py", "update.py", "ordered.py", "packed_step.py", "catalog.py")
+        for name in ("adapter.py", "device.py", "update.py", "ordered.py", "packed_step.py", "catalog.py",
+                     "moe_reuse.py", "uniform_moe.c")
     }
     return {
         "schema": 5,
