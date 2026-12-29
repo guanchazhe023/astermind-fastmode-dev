@@ -47,7 +47,7 @@ def packed_input(rows):
 
 
 def shape_key(rows):
-    if not rows or len(rows) > 16 or rows[-1][0] != "prefill" or key(rows) or any(r[3] for r in rows):
+    if not rows or len(rows) > 64 or rows[-1][0] != "prefill" or key(rows) or any(r[3] for r in rows):
         return None
     ps = sum(x[0] == "prefill" for x in rows)
     if any(x[0] != "decode" or x[1] != 1 for x in rows[:-ps]) or any(
@@ -55,7 +55,7 @@ def shape_key(rows):
     ):
         return None
     T = sum(r[1] for r in rows)
-    if T < 32 and len(rows) >= 15:
+    if T > 8192:
         return None
     return len(rows), ps == len(rows), ("short" if T < 32 else "aligned" if T % 4 == 0 else "padded")
 

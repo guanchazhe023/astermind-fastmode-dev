@@ -11,6 +11,7 @@ from dataclasses import replace
 from math import fsum
 
 from src.kernel.predictors import sparse_attn_indexer as si
+from src.kernel.memory_backend import _PREDICTION_MEMORY_CONTEXT
 
 
 class DecodeAttention:
@@ -41,14 +42,24 @@ class DecodeAttention:
             for l in self.launches.values()
         ]
         self.has_cold = a.get("packed_decode_cycle_weight_bytes_min", -1) >= hw.l2_size_bytes
-        self.l2 = hw.resource_by_role("l2_cache").capacity
-        self.dram = min(
-            hw.resource_by_role("dram").capacity, hw.dram_read_capacity_per_clk * hw.nominal_dram_freq_hz
-        )
         self.cache_capacity = hw.resource_by_role("l2_cache").size_bytes
         self.panels = {}
+        self.in_domain = (
+            self.si.hardware_id == hw.hardware_id == "nvidia_h200"
+            and a["mathematical_program"] == "dsa_weighted_relu_topk_v1"
+            and a["context_parallel_size"] == 1
+            and hw.kernel_memory_model == "gpu_mshr"
+            and hw.resource_by_role("l2_cache").traffic_filter == "lru"
+            and 1 <= w <= 64
+            and all(s.hardware_id == hw.hardware_id and s.variant == "dsa_sparse_decode"
+                    and s.attributes["topk_capacity"] == 2048
+                    and s.attributes["q_lens"] == (1,) * w
+                    and s.attributes.get("packed_sparse_program") in
+                    ("sm90_fp8_flattened", "sm90_fp8_native_decode")
+                    and "reused_selection_kv_lens" not in s.attributes for s, _ in recipe.attn[1:])
+        )
         self.constant_selection = self.selection((1,) * w)
-        self.sparse = self.invariant_sparse(recipe)
+        self.sparse = self.invariant_sparse(recipe) if self.in_domain else None
         self.fallbacks = 0
 
     def invariant_sparse(self, recipe):
@@ -76,7 +87,7 @@ class DecodeAttention:
                 shape = dict(s.shape, kv_len=max(lengths), topk=max(lengths))
                 attrs = dict(s.attributes, kv_lens=lengths, selected_kv_lens=lengths)
                 p = recipe.predict(replace(s, shape=shape, attributes=attrs))
-                prices.append((mult * p.t_total_s, dict(p.t_per_group)))
+                prices.append((p.t_total_s, dict(p.t_per_group)))
             return prices
 
         lo = bind((1,) * w)
@@ -84,7 +95,10 @@ class DecodeAttention:
         if lo != hi:
             return None
         saturated = bind((2048,) * w)
-        return fsum(p for p, _ in lo), fsum(p for p, _ in saturated)
+        def weighted(prices):
+            return fsum(p * m for (p, _), (_, m) in zip(prices, recipe.attn[1:], strict=True))
+
+        return weighted(lo), weighted(saturated)
 
     def selection(self, kv):
         """Only cold metadata misses. Score and tie objects hit their own producer."""
@@ -129,21 +143,34 @@ class DecodeAttention:
         return floor
 
     def evaluate(self, kv):
-        if self.sparse is None:
+        stages = self.components(kv)
+        if stages is None:
             self.fallbacks += 1
+            return None
+        scores, selection, sparse = stages
+        return self.index_repeat * (scores + selection) + sparse
+
+    def components(self, kv):
+        """See ATTENTION_AUDIT.md for the exact domain and monotonicity argument."""
+        if (self.sparse is None or len(kv) != self.w or min(kv) < 1
+                or max(kv) > self.si.attributes["source_max_model_len"]
+                or si._COMPUTE_MODEL.get() != "two_step"
+                or _PREDICTION_MEMORY_CONTEXT.get() is not None):
             return None
         panels = tuple((n + 255) // 256 for n in kv)
         read = 4228 * self.w + 132 * sum(kv)
         write = 1024 * sum(panels)
         # Conservative, includes one tie workspace for every row.
         if read + write + (4 + 8192 + 16384) * self.w > self.cache_capacity:
-            self.fallbacks += 1
             return None
         floor = self.panels.get(panels)
         if floor is None:
             floor = self.logits_floor(panels)
-        ns = max((read + write) / self.l2, read / self.dram) * 1e9 + self.hw.dram_latency_ns
+        # Keep dev's directional bandwidth limits, response arithmetic and rounding.
+        traffic = dict(l2_read_bytes=read, l2_write_bytes=write, hbm_read_bytes=read,
+                       read_miss_requested_bytes=read, hbm_write_bytes=0)
+        ns = si.source_stage_lru_memory_ns(si._indexer_demand(), self.hw, traffic)
         dispatch, minimum = self.submit[0]
         scores = max(dispatch + max(ns, floor) * 1e-9, minimum)
         selection = self.constant_selection if max(kv) <= 2048 else self.selection(kv)
-        return self.index_repeat * (scores + selection) + self.sparse[int(min(kv) >= 2048)]
+        return scores, selection, self.sparse[int(min(kv) >= 2048)]

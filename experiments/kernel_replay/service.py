@@ -122,10 +122,11 @@ def serve(mode):
                         if budget < 0:
                             break
                     if lean:
-                        value.append([m["device_ps"], m["inside"], m["kind"] == "build"])
+                        value.append([m["device_ps"], m["inside"], m["kind"] == "build",
+                                      m.get("attn_path"), m.get("attn", 0), m.get("moe", 0)])
                     else:
                         value.append(m)
-            if loops and loops.check:
+            if loops and loops.check and (len(request) == 2 or not lean):
                 items = value if isinstance(value, list) else [value]
                 if items:
                     items[-1]["lru"] = dict(loops.stats)

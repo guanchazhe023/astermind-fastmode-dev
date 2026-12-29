@@ -84,8 +84,9 @@ class Client:
         value = self.receive()
         if self.lean:
             return [
-                {"device_ps": ps, "inside": dt, "kind": "build" if built else "update"}
-                for ps, dt, built in value
+                {"device_ps": ps, "inside": dt, "kind": "build" if built else "update",
+                 "attn_path": path, "attn": attn, "moe": moe}
+                for ps, dt, built, path, attn, moe in value
             ]
         return value
 
@@ -292,6 +293,7 @@ class Replay:
         self.counts["wire_hits"] += n - int(not hit)
         for m in candidates:
             self.digest.update(struct.pack("<QQQ", m["device_ps"], local, remote))
+            self.account_backend(m)
             kind = m["kind"]
             self.counts[kind] += 1
             if m.get("local_single"):
@@ -304,7 +306,26 @@ class Replay:
         self.totals["elapsed"] += done - start
         self.i += n
 
+    def account_backend(self, m):
+        # Count committed steps only. Do not charge speculative quotes twice.
+        if m["kind"].startswith("shape"):
+            path = m["kind"]
+        elif m.get("chunk"):
+            path = "chunk_" + m["kind"]
+        elif m.get("local_single"):
+            path = "decode_local"
+        else:
+            path = "decode_" + (m.get("attn_path") or m["kind"])
+        self.counts["path_" + path] += 1
+        self.totals["path_" + path] += m["inside"]
+        if path in ("decode_formula", "decode_native", "decode_table"):
+            self.totals["decode_attention"] += m.get("attn", 0)
+            self.totals["decode_moe"] += m.get("moe", 0)
+        if path.startswith("shape") or path.startswith("chunk"):
+            self.counts["pm_width_" + str(len(m["rows"]))] += 1
+
     def record(self, m):
+        self.account_backend(m)
         if self.out is not None:
             print(json.dumps(m), file=self.out)
         elif self.digest:

@@ -8,7 +8,7 @@ from review_geo import results_changed, summarize
 from review_parallel import require
 
 
-def compare(control, trial):
+def paired_receipts(control, trial):
     a, ha, x, c = summarize(control)
     b, hb, y, d = summarize(trial)
     # A and B may be launched from two separate worktrees.
@@ -21,6 +21,11 @@ def compare(control, trial):
     require(c == d, "the replay inputs differ")
     require(ha == hb, "per-Cell steps or ordered compute/network prices differ")
     require(not results_changed(x, y), "request results or event counters differ")
+    return a, b
+
+
+def compare(control, trial):
+    a, b = paired_receipts(control, trial)
     counts = ("shape", "shape_cold", "shape_fallback")
     require(not any(a["counts"][k] for k in counts), "expected the Decode-only control first")
     require(b["counts"]["shape_cold"] > 0, "no P/M template generated")

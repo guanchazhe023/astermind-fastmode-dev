@@ -67,6 +67,12 @@ def main():
         [["decode", 1, 128, 0, 1]] * 3 + [["prefill", 31, 0, 0, 1], ["prefill", 31, 32, 0, 1]],
         [["decode", 1, 128, 0, 1]] * 15 + [["prefill", 32, 0, 0, 1], ["prefill", 31, 32, 0, 1]],
         [["decode", 1, 128, 0, 1]] * 13 + [["prefill", 4, 0, 0, 1], ["prefill", 6, 0, 0, 1]],
+        [["prefill", 2, i * 16, 0, 1] for i in range(64)],
+        [["decode", 1, 8192, 0, 1]] * 63 + [["prefill", 8129, 0, 0, 1]],
+        [["decode", 1, 200, 0, 1]] * 29 + [["prefill", 2, 0, 0, 1]],
+        [["prefill", 2, 0, 0, 1]] * 15,
+        [["prefill", 1, 16, 0, 1]],
+        [["decode", 1, 90, 0, 1], ["prefill", 1, 40, 0, 1]],
     ])
     for i, rows in enumerate(tests):
         seq = 180001

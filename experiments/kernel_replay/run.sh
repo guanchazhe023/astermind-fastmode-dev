@@ -15,7 +15,7 @@ export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 PYTHONDONTWRIT
 export HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 VLLM_TARGET_DEVICE=cpu VLLM_PLUGINS='' VLLM_NO_USAGE_STATS=1 VLLM_LOGGING_LEVEL=ERROR
 export ORBITServe_GLM53_MEMORY_PROJECTION="$folder/projection.json"
 unset PYTHONOPTIMIZE
-if [[ ${1:-} == probe_shapes || ${1:-} == paired_shapes || ${1:-} == check_shared || ${1:-} == matrix || ${1:-} == probe_v4 || ${1:-} == bench_attention || ${1:-} == bench_decode || ${1:-} == validate_bindings || ${1:-} == check_boundaries || ${1:-} == length_prices ]]; then
+if [[ ${1:-} == probe_shapes || ${1:-} == paired_shapes || ${1:-} == check_shared || ${1:-} == matrix || ${1:-} == probe_v4 || ${1:-} == audit_decode || ${1:-} == review_cases || ${1:-} == bench_attention || ${1:-} == bench_decode || ${1:-} == validate_bindings || ${1:-} == check_boundaries || ${1:-} == length_prices ]]; then
   script="$1"
   shift
   cd "$SYSPRISM_SRC"

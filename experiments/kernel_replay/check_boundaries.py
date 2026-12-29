@@ -125,16 +125,23 @@ class Guards(unittest.TestCase):
         d = ["decode", 1, 50, 0, 1]
         p = ["prefill", 45, 99, 0, 1]
         self.assertIsNone(shape_key([d]))
-        self.assertIsNone(shape_key([d] * 15 + [p, p]))
+        self.assertEqual(shape_key([d] * 15 + [p, p]), (17, False, "padded"))
+        self.assertIsNone(shape_key([d] * 64 + [p]))
+        self.assertIsNone(shape_key([["prefill", 8193, 0, 0, 1]]))
+        from shape_cases import cases
+        keys = [shape_key(r) for r in cases()]
+        self.assertEqual(len(keys), 298)
+        self.assertEqual(len(set(keys)), 298)
+        self.assertNotIn(None, keys)
         self.assertIsNone(shape_key([p, d]))
         self.assertIsNone(shape_key([["prefill", 1, 0, 0, 1]]))
         self.assertIsNone(shape_key([["prefill", 8192, 0, 0, 0]]))
         self.assertEqual(shape_key([d, p, p]), (3, False, "padded"))
         self.assertEqual(shape_key([p, p]), (2, True, "padded"))
-        for width in range(1, 17):
+        for width in range(1, 65):
             for pure in ((True,) if width == 1 else (True, False)):
                 for group in ("aligned", "padded", "short"):
-                    if group == "short" and width >= 15:
+                    if group == "short" and width > (15 if pure else 30):
                         continue
                     tag = (width, pure, group)
                     self.assertEqual(shape_key(synthetic(*tag)), tag)

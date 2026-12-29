@@ -124,12 +124,9 @@ class Recipe:
                 return value
         selected = tuple(min(v, 2048) for v in kv)
         parts = []
-        approx = self.mode == "pages"
+        # Formula misses use the full ordered lengths for BOTH subgraphs.
         active = self.mode != "delta"
-        # Sparse packed Decode varies only through the number of valid KV rows.
-        # The indexer additionally sees per-request panel sizes and TopK branches.
-        ikey = tuple((v - 1) // 16 for v in kv) if approx else kv
-        skey = tuple(min(p, 127) for p in ikey) if approx else sum(selected)
+        ikey = skey = kv
         index = self.indexers.get(ikey) if active else None
         sparse = self.sparse.get(skey) if active else None
         if index is not None and sparse is not None:
@@ -195,7 +192,11 @@ class Recipe:
     def update(self, rows, seq, check=False):
         t = perf_counter()
         kv = tuple(r[2] + 1 for r in rows)
+        prev_misses = self.program.fallbacks if self.program else 0
+        prev_hits = getattr(self.program, "hits", 0)
         attention = self.attention(kv)
+        attn_path = ("native" if not self.program or self.program.fallbacks > prev_misses
+                     else "table" if getattr(self.program, "hits", 0) > prev_hits else "formula")
         a = perf_counter()
         singleton = self.width == 1 and self.mode != "delta" and not check
         draws = None if check else self.draws
@@ -231,6 +232,7 @@ class Recipe:
             "count": len(self.attn) + len(self.moe),
             "fallbacks": self.program.fallbacks if self.program else None,
             "attn": a - t,
+            "attn_path": attn_path,
             "route": b - a,
             "moe": end - b,
             "hits": self.hits,

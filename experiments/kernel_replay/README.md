@@ -2,7 +2,7 @@
 
 AsterMind 场景用 `compute_mode="fast_mode"` 进入 Huangjinwen 的 Decode 预测器。Detail 继续使用原来的计算流程。Fast 限 GLM-5.3 FP8、H200、vLLM 0.30、固定路由种子 20261225 和 SysPrism 8f3e0dc。旧的计算近似开关、内核表和环境变量 `ASTERMIND_PARALLEL`、`ASTERMIND_SYSPRISM_REPLAY` 不再选择预测器。
 
-同构 TP 默认按批次统一专家负载。分段对照加 `--expert-scope stage`。本分支另含 [Prefill 和 Mixed 结构复用](SHAPES.md)。
+同构 TP 默认按批次统一专家负载。分段对照加 `--expert-scope stage`。详见 [Prefill 和 Mixed 结构复用](SHAPES.md)、[Attention 源码核对](ATTENTION_AUDIT.md) 和 [1～64 验证结果](VALIDATION64.md)。
 
 配置下方环境并编译原生库后，可在仓库根目录运行两组小例子。输出文件必须尚不存在。
 
