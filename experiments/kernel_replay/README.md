@@ -1,6 +1,6 @@
 # 在 jiateng 中逐批回放 SysPrism dev
 
-新增的并行回放、PD 多副本、结构表和验证命令见 [并行实验](PARALLEL.md)。以下介绍原有的独立回放实验。通过这里的入口才启用，原来的 Detail、Fast 和表模式仍可用。实验没有修改 dev 或 vLLM 安装。AsterMind 负责调度和网络，单独的 CPU 子进程负责计算，避免两份 `src` 包互相覆盖。
+本分支的 project 入口自动启用 [Prefill 和 Mixed 在线模板](SHAPES.md)。新增的并行回放、PD 多副本、结构表和验证命令见 [并行实验](PARALLEL.md)。以下介绍原有的独立回放实验。通过这里的入口才启用，原来的 Detail、Fast 和表模式仍可用。实验没有修改 dev 或 vLLM 安装。AsterMind 负责调度和网络，单独的 CPU 子进程负责计算，避免两份 `src` 包互相覆盖。
 
 ## 环境和首轮配对
 

@@ -76,6 +76,10 @@ def serve(mode):
 
                 local["single"] = export(price)
         catalog["load_s"] = time.perf_counter() - t
+    if mode == "project":
+        from shape_projection import ShapeProjection
+
+        price = ShapeProjection(price)
     from routes import sampler
 
     print(

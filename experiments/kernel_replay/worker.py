@@ -330,7 +330,7 @@ class Replay:
             self.counts["local_single"] += 1
         self.counts["wire_hits"] += int(m["wire_hit"])
         self.counts["runs"] += int(m.get("position") == 0)
-        self.totals["build_inside" if m["kind"] == "build" else "update_inside"] += m["inside"]
+        self.totals["build_inside" if m["kind"] in ("build", "shape_fallback") else "update_inside"] += m["inside"]
         for k in ("elapsed", "wire", "link", "schedule", "finish", "dag"):
             self.totals[k] += m[k]
 

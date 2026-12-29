@@ -119,6 +119,26 @@ class Guards(unittest.TestCase):
         for q, lg in ((8190, 0), (8191, 1), (4095, 0)):
             self.assertFalse(key(a[:1] + [["prefill", q, 0, 0, lg]]))
 
+    def test_pm_template_keys(self):
+        from shape_projection import shape_key, synthetic
+
+        d = ["decode", 1, 50, 0, 1]
+        p = ["prefill", 45, 99, 0, 1]
+        self.assertIsNone(shape_key([d]))
+        self.assertIsNone(shape_key([d] * 15 + [p, p]))
+        self.assertIsNone(shape_key([p, d]))
+        self.assertIsNone(shape_key([["prefill", 1, 0, 0, 1]]))
+        self.assertIsNone(shape_key([["prefill", 8192, 0, 0, 0]]))
+        self.assertEqual(shape_key([d, p, p]), (3, False, "padded"))
+        self.assertEqual(shape_key([p, p]), (2, True, "padded"))
+        for width in range(1, 17):
+            for pure in ((True,) if width == 1 else (True, False)):
+                for group in ("aligned", "padded", "short"):
+                    if group == "short" and width >= 15:
+                        continue
+                    tag = (width, pure, group)
+                    self.assertEqual(shape_key(synthetic(*tag)), tag)
+
     def test_dp_shape_includes_idle_shards(self):
         layout = Layout(4, 1, 2, 8)
         x = [["decode", 1, 15, 0, 1], ["decode", 1, 30, 0, 1]]
