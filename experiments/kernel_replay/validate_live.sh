@@ -29,13 +29,15 @@ for item in "$@";do
  pd8) options="--pd --tp 1 --dp 8";;
  pd1) options="--pd --tp 16 --dp 1";;
  capacity|link)
-  bash "$here/run.sh" parallel "$dir/$item.json" --pd --fault "$item"
+  bash "$here/run.sh" fast_mode "$dir/$item.json" --pd --fault "$item"
   "$python" "$here/review_parallel.py" "$dir/$item.json" >"$dir/$item.check"
   continue;;
  *) echo "unknown case $item" >&2; exit 2;;
  esac
  for mode in project full;do
-  bash "$here/run.sh" parallel "$dir/$item-$mode.json" $options --mode "$mode" --decode-tokens 5
+  flags=()
+  if [[ $mode == full ]]; then flags+=(--reference); fi
+  bash "$here/run.sh" fast_mode "$dir/$item-$mode.json" $options "${flags[@]}" --decode-tokens 5
  done
  "$python" "$here/review_parallel.py" "$dir/$item-project.json" --full "$dir/$item-full.json" >"$dir/$item.pair"
 done

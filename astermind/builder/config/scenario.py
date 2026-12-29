@@ -218,20 +218,13 @@ class SimulationConfig(ComputeModeConfig):
         if not self.cells:
             raise ValueError("at least one serving Cell required")
         for cell in self.cells:
-            if cell.kernel_table_file is None:
-                if cell.isolated_isl_table_file:
-                    raise ValueError("isolated_isl_table_file requires kernel_table_file")
-                if cell.kernel_table_policy != "strict":
-                    raise ValueError("kernel_table_policy requires kernel_table_file")
-                continue
-            if self.compute_mode != "fast_mode":
-                raise ValueError("kernel_table_file requires fast_mode")
-            if cell.isolated_isl_table_file and (cell.fast_link_contention or cell.kernel_table_policy != "strict"):
-                raise ValueError("isolated ISL requires strict tables and independent operators")
-            if (cell.fast_roofline or cell.fast_glm_dsa_score or cell.fast_kv_pool_blocks
-                    or self.fast_approximate_prefill or self.fast_approximate_decode
-                    or self.fast_decode_reuse_window or self.fast_decode_table or self.fast_prefill_reuse):
-                raise ValueError("offline kernel tables cannot be combined with other timing shortcuts")
+            if cell.kernel_table_file or cell.isolated_isl_table_file or cell.kernel_table_policy != "strict":
+                raise ValueError("legacy kernel tables are unavailable, use the Decode catalog with fast_mode")
+        if self.compute_mode == "fast_mode" and (
+                self.fast_decode_reuse_window or self.fast_decode_table or self.fast_prefill_reuse
+                or self.fast_approximate_decode or self.fast_approximate_prefill or self.fast_wide_batch_reuse
+                or self.fast_stable_decode or any(c.fast_roofline or c.fast_glm_dsa_score for c in self.cells)):
+            raise ValueError("fast_mode uses Decode projection only, remove legacy timing overrides")
         if self.compute_mode == "fast_mode":
             if self.migrations and self.fast_isl_scope != "cell":
                 raise ValueError("Fast KV migration requires separate inference bandwidth domains")
@@ -241,8 +234,10 @@ class SimulationConfig(ComputeModeConfig):
                     raise ValueError("per-Cell detail prediction requires Detail Mode")
                 if cell.hardware_id not in FAST_MODE_HARDWARE:
                     raise ValueError(f"fast_mode has no hardware profile for {cell.hardware_id}")
-                if cell.deployment != "colocated" or cell.parallel.sp != 1:
-                    raise ValueError(f"fast_mode requires colocated SP1 in Cell {cell.id}")
+                if cell.parallel.sp != 1 or (cell.deployment != "colocated" and not (
+                        cell.deployment == "pd_disagg" and cell.parallel.pp == 1
+                        and cell.hardware_id == "nvidia_h200" and cell.model == "configs/model/glm-5.3.json")):
+                    raise ValueError(f"fast_mode requires SP1 and supported Decode placement in Cell {cell.id}")
                 override = self.communication.cell_policies.get(cell.id)
                 if cell.parallel.dp > 1 and self.communication.ep_strategy != "direct":
                     raise ValueError(f"fast_mode requires direct EP in Cell {cell.id}")

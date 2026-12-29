@@ -2,7 +2,6 @@
 
 import argparse
 import json
-import os
 from pathlib import Path
 from time import perf_counter
 from unittest.mock import patch
@@ -66,10 +65,19 @@ def fixture(tp, pp, dp, pd, fault, output=2):
 
 
 def run(cfg, mode, fault):
+    if mode not in ("full", "project"):
+        raise ValueError("expected project or validation reference")
+    cfg = dict(cfg, compute_mode="fast_mode")
+    cfg.setdefault("fast_isl_scope", "global")
     start = perf_counter()
     with ExitStack() as stack:
-        stack.enter_context(patch.dict(os.environ, {"ASTERMIND_PARALLEL": mode}))
-        sim = stack.enter_context(Simulation(SimulationConfig.model_validate(cfg)))
+        class Reference(Simulation):
+            _decode_reference = True
+
+        # Reference is the validation oracle only. Production and measured
+        # replay use exactly the public fast_mode dispatch.
+        driver = Reference if mode == "full" else Simulation
+        sim = stack.enter_context(driver(SimulationConfig.model_validate(cfg)))
         if fault == "capacity":
             # Force one genuine retry without shrinking the hardware profile.
             cell = sim.cells["cellA"]
@@ -95,12 +103,14 @@ def run(cfg, mode, fault):
                 shared_fabric=[s.batch_executor.comm is sim.network.communication_policy for s in pools],
                 reserved=[len(owner._pd_reserved_requests) for owner in getattr(cell, "destinations", ())],
                 prices=cell.execution.receipts,
+                wave_plans=cell.execution.performance_stats()["wave_plans"],
                 setup=cell.execution.client.info,
                 runtime=cell.execution.runtime_inputs,
                 handoffs=cell.handoffs if pd else {},
                 pending=len(cell.pending) + len(cell.transferring) + len(cell.held) if pd else 0,
             )
         stats = dict(
+            config=cfg,
             status=result["status"],
             cold_s=ready - start,
             run_s=done - ready,
@@ -135,7 +145,8 @@ def run(cfg, mode, fault):
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("output", type=Path)
-    p.add_argument("--mode", choices=("project", "full"), default="project")
+    p.add_argument("--reference", dest="mode", action="store_const", const="full", default="project",
+                   help="validation only: recompute the full device graph")
     p.add_argument("--config", type=Path)
     p.add_argument("--tp", type=int, default=8)
     p.add_argument("--pp", type=int, default=1)
@@ -159,7 +170,6 @@ def main():
     if args.output.exists():
         raise FileExistsError(args.output)
     result = run(cfg, args.mode, args.fault)
-    result["config"] = cfg
     with args.output.open("x") as f:
         json.dump(result, f, default=str, indent=1)
     print(args.output, result["status"], result["run_s"])

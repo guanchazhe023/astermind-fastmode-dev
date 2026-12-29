@@ -16,7 +16,7 @@ for tag in native burst lean counts;do
     lean) opts+=(--no-trace);;
     counts) opts+=(--no-trace --count-outputs);;
     esac
-    run project "$p-$tag" --pp "$pp" --workload "$here/workloads/stable.json" \
+    run fast_mode --private-trace "$p-$tag" --pp "$pp" --workload "$here/workloads/stable.json" \
       --summary --catalog "$p.cat" --delivery first_then_rest "${opts[@]}"
 done
 PYTHONPATH="$here/../.." "$python" - "$p" <<'PY'
