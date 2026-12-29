@@ -47,6 +47,11 @@ class Recipe:
         )
         return draw(rt, self.width, gid)
 
+    def histograms(self, seq):
+        if getattr(self.device, "batch_experts", False):
+            return [self.histogram(seq, 0)] * len(self.moe)
+        return [self.histogram(seq, c.rank) for c, _, _ in self.moe]
+
     def train(self, z, total_s):
         calls = {
             c.call_id.split(":", 4)[-1]: c
@@ -200,7 +205,7 @@ class Recipe:
             # Always 8 distinct experts. No per-expert device in this TP-only setup.
             hist = self.singleton
         else:
-            hist = [self.histogram(seq, c.rank) for c, _, _ in self.moe]
+            hist = self.histograms(seq)
             if self.width == 1:
                 self.singleton = hist
         if check:

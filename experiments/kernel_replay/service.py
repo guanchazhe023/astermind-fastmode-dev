@@ -27,12 +27,16 @@ def serve(mode):
         "chunks": "compact",
         "ordered": "compact",
     }.get(mode, 7)
+    scope = sys.argv[7] if len(sys.argv) > 7 else "stage"
+    if scope not in ("stage", "batch") or (scope == "batch" and mode != "project"):
+        raise ValueError("invalid expert routing scope")
     if mode == "project":
         from layout import Layout
         from project import Projection
 
         price = Projection(
-            Layout(8, int(sys.argv[4]), block_size=int(sys.argv[2]), block_count=int(sys.argv[3]))
+            Layout(8, int(sys.argv[4]), block_size=int(sys.argv[2]), block_count=int(sys.argv[3])),
+            batch_experts=scope == "batch",
         )
         device = price.device
     else:
@@ -90,6 +94,7 @@ def serve(mode):
                 "tree": dev_tree,
                 "catalog": catalog,
                 "mode": mode,
+                "expert_scope": scope,
                 "layers": device.original,
                 "stages": device.stages,
                 "weights": device.weights,

@@ -37,6 +37,7 @@ class Client:
                 str(cfg["pp"]),
                 cfg.get("catalog") or "",
                 "single" if cfg.get("local_single") else "",
+                cfg.get("expert_scope", "stage"),
             ],
             cwd=cfg["dev"],
             env=env,
@@ -159,6 +160,7 @@ class Replay:
             if cfg["mode"] == "pages":
                 raise ValueError("cannot share approximate page prices")
             key = tuple(cfg[k] for k in ("dev", "mode", "pp", "block_size", "block_count"))
+            key += (cfg.get("expert_scope", "stage"),)
             if key in pool:
                 self.cold = False
             else:

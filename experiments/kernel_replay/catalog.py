@@ -7,6 +7,7 @@ saved. Every width has a separate dev run. No complete batch time is saved.
 import argparse
 import json
 from collections.abc import Mapping
+from copy import copy
 from dataclasses import fields
 from hashlib import sha256
 from pathlib import Path
@@ -176,7 +177,16 @@ def restore(device, entry):
     if w == 1:
         # Recover the price for eight distinct experts. No particular
         # per-step expert count is retained for larger widths.
-        program.update([["decode", 1, 1, 0, 1]], 100001, check=True)
+        # The catalog was built under stage routing. Verify its actual
+        # per-rank counts before applying a different online policy. With
+        # one token the eight distinct experts have a fixed TP-only cost.
+        if getattr(device, "batch_experts", False):
+            program.device = copy(device)
+            program.device.batch_experts = False
+        try:
+            program.update([["decode", 1, 1, 0, 1]], 100001, check=True)
+        finally:
+            program.device = device
     return program
 
 

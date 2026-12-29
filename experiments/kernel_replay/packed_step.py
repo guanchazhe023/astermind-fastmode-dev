@@ -117,7 +117,7 @@ class Packed(Recipe):
             self.path.split = tuple(attention_prices[3:])
             del attention_prices[3:]
         at = perf_counter()
-        hist = [self.histogram(seq, c.rank) for c, _, _ in self.moe]
+        hist = self.histograms(seq)
         route = perf_counter()
         if check and any(
             h != tuple(c.kernel_spec.attributes["tokens_per_expert"])

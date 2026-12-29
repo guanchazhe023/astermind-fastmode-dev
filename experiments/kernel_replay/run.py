@@ -77,6 +77,8 @@ def run(args):
         args.delivery != "first_then_rest" or not args.summary or args.scheduler != "burst"
     ):
         raise ValueError("count-outputs needs --summary --delivery first_then_rest --scheduler burst")
+    if args.expert_scope == "batch" and args.mode != "project":
+        raise ValueError("batch-shared expert loads require project (TP8, DP1, EP1)")
     if args.interior_step and not (
         args.scheduler == "burst" and args.mode == "project" and args.prefix_caching and args.summary
         and os.getenv("SYSPRISM_LRU_CHECK") != "1"
@@ -217,6 +219,7 @@ if __name__ == "__main__":
     p.add_argument("--steps", type=int, default=12)
     p.add_argument("--workload")
     p.add_argument("--catalog")
+    p.add_argument("--expert-scope", choices=("stage", "batch"), default="stage")
     p.add_argument("--dev", default=os.environ.get("SYSPRISM_SRC", "/root/profile-8f3e0dc/dev"))
     p.add_argument("--delivery", choices=["by_batch", "first_then_rest"], default="by_batch")
     p.add_argument("--residency", choices=("native", "frontier", "check"), default="native")

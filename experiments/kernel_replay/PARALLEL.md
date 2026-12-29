@@ -10,7 +10,7 @@
 
 ## 复用边界
 
-1. 纯 TP 和 TP×PP 用 Dense+完整索引、MoE+共享索引、MoE+完整索引三种模板，按模型的实际层序和 PP 边界重建计算，计入段首元数据和接收拷贝。不同 PP 组按实际 Rank 和当前步重新算专家负载。DP×TP+EP 使用 18 层子图检查四层重复段，逐 Rank 更新，无法确认重复时回退全层。EP 的图仅在每个 DP 的 Decode 数目一致时复用，空分片也进键。
+1. 纯 TP 和 TP×PP 用 Dense+完整索引、MoE+共享索引、MoE+完整索引三种模板，按模型的实际层序和 PP 边界重建计算，计入段首元数据和接收拷贝。默认按实际 Rank 和当前步重新算各段负载，project 可指定同批共享。DP×TP+EP 使用 18 层子图检查四层重复段，逐 Rank 更新，无法确认重复时回退全层。EP 的图仅在每个 DP 的 Decode 数目一致时复用，空分片也进键。
 2. Decode 按宽度重新绑定 KV 长度、TopK 和专家路由。保留 Huangjinwen 的 8192 完整块在线复用，仅支持 Decode 前缀加一个未结束的 Prefill，合计 8192 个 Token。其余 Prefill 和 Mixed 每批在线构建三类代表层。没有按真实 P/M 轨迹训练或保存计划的入口。
 3. 持久化表只含 Decode。主表按请求条数保存，支持 1 到 64，另有专家负载分类和单请求注意力价格。更换硬件、版本或配置时重新生成，旧的带 P/M 项的表会被拒绝。
 4. 连续 Decode 只提交严格早于时间边界的前缀。超出预算的报价直接丢弃，下一次正常调度按实际输入重新估时。
@@ -36,9 +36,28 @@ bash "$K/validate_all.sh" "$T/all"
 "$PYTHON" "$K/verify_parallel.py" "$T/all" >"$T/check.json"
 ```
 
+## 专家负载与 PP 段首
+
+`project` 入口可用 `--expert-scope batch` 让同一个逻辑 Batch 里的所有 MoE 层和 PP 段共用第一组 Rank 的专家 Token 直方图。下一批会按新步号和 Token 数重采样。每段的实际 Rank、层数、启动条件、段首 Attention 元数据与接收端复制仍然单独处理。设备内通信按原方案分离。这个选项只对 TP8、PP2/4、DP1、EP1 的同构回放开放。它不适用于基于路由决定跨卡通信量的 EP。
+
+保留 `stage` 为默认值以便复现原生 dev 的分段采样。两种假设共用同一套版本匹配的 Decode 静态表，切换本次代码需要先重建旧版表。对照应比较同一采样假设下的结果。完整图对照从 dev 的 78 层关键路径提取所有 75 次 routed MoE 调用，把对应的计算耗时替换成第一次的耗时，其他计算项保持不变。这样可以验证固定关键路径上的同构复用，无法证明这项假设等价于原生路由或实机。
+
+```bash
+K=experiments/kernel_replay
+# T must be a new absolute directory. Configure the native helpers above.
+for pp in 2 4; do
+  bash "$K/variant.sh" prepare "$T/cert" "$pp"
+  bash "$K/run.sh" check_shared "$pp"
+  bash "$K/run.sh" check_shared "$pp" "$T/cert/p$pp.cat"
+  for scope in stage batch; do
+    bash "$K/variant.sh" replay "$T/cert" "$pp" "$T/p$pp-$scope" central 5-12 "$scope"
+  done
+done
+```
+
 ## 对照分支入口
 
-在 WSL/Linux 文件系统中配置好以上环境和扩展后使用以下入口。A 为 `Huangjinwen-Decode`。B 为 `Huangjinwen-Decode-PM`。两边用同一份 Decode 表即可。下例在 A 创建表，再分别从 A 和 B 执行一次 replay，使用不同的输出前缀。
+在 WSL/Linux 文件系统中配置好以上环境和扩展后使用以下入口。A 为 `Huangjinwen-Decode`。B 为 `Huangjinwen-Decode-PM`。两边分别按源码版本准备 Decode 表。两版使用相同采样口径和到达序列，输出前缀不同。
 
 ```bash
 K=experiments/kernel_replay
@@ -46,7 +65,8 @@ K=experiments/kernel_replay
 bash "$K/variant.sh" prepare "$T/cert" 2
 bash "$K/variant.sh" replay "$T/cert" 2 "$T/A-east" east 5-12
 # In the B worktree
-bash "$K/variant.sh" replay "$T/cert" 2 "$T/B-east" east 5-12
+bash "$K/variant.sh" prepare "$T/certB" 2
+bash "$K/variant.sh" replay "$T/certB" 2 "$T/B-east" east 5-12
 "$PYTHON" -B "$K/review_variant.py" "$T/A-east" "$T/B-east"
 ```
 
