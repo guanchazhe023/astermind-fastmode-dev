@@ -27,7 +27,7 @@ def serve(mode):
         "chunks": "compact",
         "ordered": "compact",
     }.get(mode, 7)
-    scope = sys.argv[7] if len(sys.argv) > 7 else "stage"
+    scope = sys.argv[7] if len(sys.argv) > 7 else ("batch" if mode == "project" else "stage")
     if scope not in ("stage", "batch") or (scope == "batch" and mode != "project"):
         raise ValueError("invalid expert routing scope")
     if mode == "project":

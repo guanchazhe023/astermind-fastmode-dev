@@ -20,12 +20,12 @@ case "$mode" in
     target="$(realpath -m "${4:?new output prefix}")"
     region="${5:-east}"
     window="${6:-5-12}"
-    scope="${7:-stage}"
+    scope="${7:-batch}"
     case "$region" in east|central|west) ;; *) exit 2;; esac
     case "$window" in 5-12|30-60) ;; *) exit 2;; esac
     mkdir -p "$(dirname "$target")"
     export SYSPRISM_LENGTH_PRICES="$base.lut" SYSPRISM_EXPERT_CLASSES="$base.classes"
-    run project "$target" --pp "$pp" --cells "$((32/pp))" --prefix-caching \
+    run fast_mode --private-trace "$target" --pp "$pp" --cells "$((32/pp))" --prefix-caching \
       --delivery first_then_rest --summary --no-trace --horizon-seconds 7200 \
       --workload "$here/workloads/geo/$region-$window.json" --catalog "$base.cat" \
       --scheduler burst --residency frontier --expert-scope "$scope" --local-single --interior-step

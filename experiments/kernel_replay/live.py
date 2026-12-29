@@ -9,7 +9,9 @@ import subprocess
 import sys
 from time import perf_counter
 
+from astermind.engine.clock import ticks
 from astermind.engine.compute.cell_compute import TimedPlan, TimedCall
+from astermind.engine.compute.table_schedule import IndexedDAG, IndexedSchedule
 from src.kernel.kernel_spec import PhysicalTransferConfig, KernelKind
 from .worker import Client
 
@@ -17,6 +19,8 @@ from .worker import Client
 class ParallelClient(Client):
     def __init__(self, cfg):
         here = Path(__file__).resolve().parent
+        if not os.getenv("SYSPRISM_SRC"):
+            raise ValueError("fast_mode requires SYSPRISM_SRC pointing to the pinned SysPrism 8f3e0dc export")
         env = dict(os.environ, PYTHONPATH="." + os.pathsep + str(here))
         self.process = subprocess.Popen(
             [sys.executable, "-B", str(here / "parallel_service.py"), json.dumps(cfg)],
@@ -133,6 +137,50 @@ def timed(pool, meta, owners, gbps):
     return TimedPlan(calls, tuple(logical), {}, {})
 
 
+class WavePlans:
+    """One immutable description per pool. No event state, task IDs or ISL prices."""
+
+    def __init__(self):
+        self.previous = None
+        self.hits = self.builds = 0
+
+    def bind(self, pool, meta, owners, gbps):
+        # The service sends JSON. Freeze every variable-sized field before
+        # comparing, including EP byte partitions and the order of waves.
+        waves, order = meta["traffic"]
+        traffic = tuple(tuple((op, tuple(r), size, meaning, reduction, tuple(parts))
+                              for op, r, size, meaning, reduction, parts in wave)
+                        for wave in waves)
+        key = (pool.name, pool.hardware_id, tuple(pool.ranks),
+               tuple(owners[r] for r in pool.ranks), gbps, traffic, tuple(order))
+        if self.previous is None or self.previous[0] != key:
+            # Materialize the wave barriers and physical transfer descriptions
+            # once. Rank-local fabric spans have already been reduced by timed.
+            facts = {"traffic": (traffic, order), "device_ps": 0}
+            plan = timed(pool, facts, owners, gbps)
+            facts.pop("device_ps")
+            keys = tuple(row[0] for row in plan.logical)
+            ids = {name: i for i, name in enumerate(keys)}
+            edges = [(i, tuple(ids[p] for p in deps), pos, count)
+                     for i, (_, deps, pos, count) in enumerate(plan.logical)]
+            dag = IndexedDAG.compile([(name, i) for i, name in enumerate(keys)], edges)
+            durations = tuple(ticks(plan.calls[name].duration or 0) for name, _ in keys[1:])
+            self.previous = key, facts, plan.calls, keys, dag, durations
+            self.builds += 1
+        else:
+            self.hits += 1
+        _, facts, template, keys, dag, durations = self.previous
+        meta.pop("traffic")
+        meta.update(facts)
+        # Only the current device price varies on a hit. The executor creates
+        # a fresh countdown and submits all external lanes to live ISLsim.
+        duration = meta["device_ps"] / 1e12
+        calls = template.copy()
+        calls["device"] = template["device"]._replace(duration=duration)
+        schedule = IndexedSchedule(dag, keys, (ticks(duration), *durations))
+        return TimedPlan(calls, schedule, {}, {})
+
+
 class ParallelExecution:
     host_launch_profiles = host_runtime_prepare_profiles = None
     prediction_method = "SysPrism two_step"
@@ -153,10 +201,15 @@ class ParallelExecution:
             block_size=block,
             block_count=count,
         )
+        supports_batch = not config.decode_reference and dp == layout["ep"] == 1
+        scope = config.decode_expert_scope or ("batch" if supports_batch else "stage")
+        if scope not in ("batch", "stage") or (scope == "batch" and not supports_batch):
+            raise ValueError("batch-shared expert loads require projected TP without sharded experts")
         self.runtime_inputs = dict(
             layout=layout,
-            full=os.environ["ASTERMIND_PARALLEL"] == "full",
-            catalog=os.getenv("SYSPRISM_CATALOG"),
+            expert_scope=scope,
+            full=config.decode_reference,
+            catalog=None if config.decode_reference else os.getenv("SYSPRISM_CATALOG"),
         )
         self.local_gbps = int(os.getenv("SYSPRISM_LOCAL_GBPS", "900"))
         if self.local_gbps <= 0:
@@ -166,6 +219,7 @@ class ParallelExecution:
         self.runtime_inputs["source"] = self.client.info["source"]
         self.count = Counter()
         self.receipts = []
+        self.wave_plans = {name: WavePlans() for name in backends}
         self.live = set(backends)
 
     def prepare_parallel(self, step, placements):
@@ -186,12 +240,17 @@ class ParallelExecution:
         m = self.client.quote(rows, (pool, seq))
         rpc = perf_counter() - t
         owners = {v.rank: v.satellite_id for v in placements if v.pool_name == pool}
-        plan = timed(self.deployment.worker_pools[pool], m, owners, self.local_gbps)
+        spec = self.deployment.worker_pools[pool]
+        if self.runtime_inputs["full"]:
+            plan = timed(spec, m, owners, self.local_gbps)
+        else:
+            plan = self.wave_plans[pool].bind(spec, m, owners, self.local_gbps)
         self.receipts.append(dict(m, seq=seq, pool=pool, rows=rows, rpc_s=rpc, plan_nodes=len(plan.logical)))
         return plan
 
     def performance_stats(self):
-        return dict(init=self.client.info, records=self.receipts)
+        return dict(init=self.client.info, records=self.receipts,
+                    wave_plans={p: dict(hits=w.hits, builds=w.builds) for p, w in self.wave_plans.items()})
 
     def release_pool(self, name):
         self.live.discard(name)

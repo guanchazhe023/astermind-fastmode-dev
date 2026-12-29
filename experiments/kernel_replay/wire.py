@@ -55,6 +55,7 @@ class Wire:
             for i in range(0, len(owners) - 8, 8)
         ]
         self.cache = {}
+        self.pp_budgets = {}
         self.version = None
         self.out = open(cfg["prefix"] + ".wire", "w", buffering=1)  # noqa: SIM115 - closed by Replay.close
         self.across = cfg["across"]
@@ -69,6 +70,7 @@ class Wire:
         version = p.state_version()
         if self.version != version:
             self.cache.clear()
+            self.pp_budgets.clear()
             self.version = version
         # Routes, capacities and rank placement are immutable for this frame.
         key = n, logits
@@ -87,10 +89,19 @@ class Wire:
         size = 1536 * n
 
         def wave(stage, ports):
-            budgets = [
-                c.isl.budget(p.router, p.router.route(src, dst, size), size, c.policy, c.capacities)
-                for src, dst in ports
-            ]
+            # Logits change the local all-gather only. Keep PP path inputs
+            # by frame, stage and payload, never ongoing flow state or rates.
+            key = stage, size
+            budgets = self.pp_budgets.get(key) if self.across else None
+            if budgets is None:
+                budgets = tuple(
+                    c.isl.budget(p.router, p.router.route(src, dst, size), size, c.policy, c.capacities)
+                    for src, dst in ports
+                )
+                if self.across:
+                    if len(self.pp_budgets) >= 256:
+                        self.pp_budgets.clear()
+                    self.pp_budgets[key] = budgets
             # Each lane must traverse the common physical bottleneck.
             if not set.intersection(*(set(x["demand"]) for x in budgets)):
                 raise RuntimeError("PP placement lost shared link")

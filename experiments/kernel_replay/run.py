@@ -70,13 +70,15 @@ def run(args):
     if args.cells < 1 or args.max_span < 1 or args.steps < 3 or args.isl <= 0:
         raise ValueError("need a positive link, steps >=3, and max-span >=1")
     if args.catalog:
-        if args.mode not in ("compact", "chunks", "ordered", "project"):
-            raise ValueError("catalog requires compact, chunks or ordered")
+        if args.mode != "project":
+            raise ValueError("the validation reference cannot use a Decode catalog")
         args.catalog = str(Path(args.catalog).resolve(strict=True))
     if args.count_outputs and (
         args.delivery != "first_then_rest" or not args.summary or args.scheduler != "burst"
     ):
         raise ValueError("count-outputs needs --summary --delivery first_then_rest --scheduler burst")
+    if args.expert_scope is None:
+        args.expert_scope = "stage" if args.mode == "full" else "batch"
     if args.expert_scope == "batch" and args.mode != "project":
         raise ValueError("batch-shared expert loads require project (TP8, DP1, EP1)")
     if args.interior_step and not (
@@ -93,8 +95,6 @@ def run(args):
         raise ValueError("local-single requires project + catalog + verified attention prices")
     if args.fresh_wire and args.scheduler == "burst":
         raise ValueError("burst requires an invariant Wire quote. Use incremental for fresh-wire controls")
-    if args.pp == 4 and args.mode in ("three", "seven"):
-        raise ValueError("use layers for the 13 PP4 representatives")
     prefix = Path(args.output).resolve()
     prefix.parent.mkdir(parents=True, exist_ok=True)
     if any(Path(str(prefix) + "." + ext).exists() for ext in ("json", "rows", "cfg", "wire", "failed")):
@@ -145,11 +145,13 @@ def run(args):
         stack.enter_context(patch.object(cls, key, wrapped))
 
     with ExitStack() as stack:
-        stack.enter_context(patch.dict(os.environ, {"ASTERMIND_SYSPRISM_REPLAY": str(prefix) + ".options"}))
+        class RecordedReplay(Simulation):
+            _decode_options = str(prefix) + ".options"
+
         from .worker import shared_service
 
         stack.enter_context(shared_service(shared=args.cells > 1))
-        sim = stack.enter_context(Simulation(spec, share_cpu_imports=False))
+        sim = stack.enter_context(RecordedReplay(spec, share_cpu_imports=False))
         summary = None
         if args.summary:
             from astermind.engine.compute.offline.summary import FastSummary
@@ -194,24 +196,8 @@ def run(args):
 
 if __name__ == "__main__":
     p = argparse.ArgumentParser()
-    p.add_argument(
-        "mode",
-        choices=[
-            "full",
-            "three",
-            "seven",
-            "layers",
-            "delta",
-            "state",
-            "kernel",
-            "compact",
-            "compact-build",
-            "chunks",
-            "ordered",
-            "project",
-            "pages",
-        ],
-    )
+    p.add_argument("--reference", dest="mode", action="store_const", const="full", default="project",
+                   help="validation only: recompute the full device graph")
     p.add_argument("output")
     p.add_argument("--horizon-seconds", type=int, default=900)
     p.add_argument("--cells", type=int, default=1)
@@ -219,7 +205,7 @@ if __name__ == "__main__":
     p.add_argument("--steps", type=int, default=12)
     p.add_argument("--workload")
     p.add_argument("--catalog")
-    p.add_argument("--expert-scope", choices=("stage", "batch"), default="stage")
+    p.add_argument("--expert-scope", choices=("stage", "batch"), help="default batch, reference requires stage")
     p.add_argument("--dev", default=os.environ.get("SYSPRISM_SRC", "/root/profile-8f3e0dc/dev"))
     p.add_argument("--delivery", choices=["by_batch", "first_then_rest"], default="by_batch")
     p.add_argument("--residency", choices=("native", "frontier", "check"), default="native")

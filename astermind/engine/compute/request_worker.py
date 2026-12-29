@@ -244,8 +244,7 @@ class RequestWorker(ServingScheduler):
             if enter is not None:
                 enter()
 
-        import os
-        replay = os.getenv("ASTERMIND_SYSPRISM_REPLAY")
+        replay = getattr(compute.config, "decode_options", None)
         if replay:
             from experiments.kernel_replay.worker import install
             install(self, replay)

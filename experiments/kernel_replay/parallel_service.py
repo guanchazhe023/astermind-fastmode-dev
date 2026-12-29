@@ -26,7 +26,18 @@ def main():
         install()
     split_network()
     ep = d.dp > 1 or d.ep > 1
-    engine = Native(d) if full else (Distributed(d) if ep else Projection(d))
+    scope = cfg.get("expert_scope", "stage" if full or ep else "batch")
+    if scope not in ("batch", "stage") or (scope == "batch" and (full or ep)):
+        raise ValueError("invalid expert scope for the selected deployment")
+
+    def new_engine():
+        if full:
+            return Native(d)
+        if ep:
+            return Distributed(d)
+        return Projection(d, batch_experts=scope == "batch")
+
+    engine = new_engine()
     engine.network = True
     catalog = None
     with a.metadata_collection_scope():
@@ -45,14 +56,14 @@ def main():
                 from expert_profiles import load as restore
 
                 catalog["experts"] = restore(os.environ["SYSPRISM_EXPERT_CLASSES"], engine, catalog["hash"])
-        print(json.dumps(dict(cold_s=perf_counter() - t, source=REV, catalog=catalog)), flush=True)
+        print(json.dumps(dict(cold_s=perf_counter() - t, source=REV, catalog=catalog, expert_scope=scope)), flush=True)
         engines = {}
         initial = engine
         for line in sys.stdin:
             rows, (pool, seq) = json.loads(line)
             if pool not in engines:
                 engines[pool] = (
-                    initial if not engines else Native(d) if full else Distributed(d) if ep else Projection(d)
+                    initial if not engines else new_engine()
                 )
                 engines[pool].network = True
                 if len(engines) > 1 and catalog:

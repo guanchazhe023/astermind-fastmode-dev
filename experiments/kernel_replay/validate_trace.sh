@@ -13,7 +13,7 @@ export SYSPRISM_EXPERT_CLASSES="$p.classes"
 for sched in native burst;do
     mode=check
     if [[ $sched == burst ]];then mode=frontier;fi
-    bash "$here/run.sh" project "$p-$name-$sched" --pp "$pp" --workload "$infile" \
+    bash "$here/run.sh" fast_mode --private-trace --expert-scope stage "$p-$name-$sched" --pp "$pp" --workload "$infile" \
       --prefix-caching --residency "$mode" --delivery first_then_rest --catalog "$p.cat" --scheduler "$sched"
 done
 PYTHONPATH="$here/../.." "$python" - "$p-$name" <<'PY'
