@@ -15,7 +15,7 @@ for tree in astermind/engine/compute/upstream "$SYSPRISM_SRC"; do
     (cd "$tree" && mkdir -p build && cc -O3 -fPIC -shared -o build/lru_sim.so src/kernel/csrc/lru_sim.c)
 done
 "$PYTHON" -m astermind.engine.comm.flow_allocator
-"$PYTHON" -B -m unittest experiments.kernel_replay.test_replay experiments.kernel_replay.test_moe_reuse
+"$PYTHON" -B -m unittest experiments.kernel_replay.test_replay experiments.kernel_replay.test_moe_reuse experiments.kernel_replay.test_preparation
 export GLM53_CATALOG_DIR="$(mktemp -d)"
 out="$(mktemp -d)"
 for pp in 2 4; do
@@ -30,6 +30,18 @@ done
 ```
 
 four.json 包含 4 条合成请求，覆盖 Prefill、Mixed、完整分块、尾块及 Decode。另可用 arrivals.json 检查短间隔到达，或用 interrupt.json 加 --prefix-caching --summary --delivery first_then_rest 检查 KV 页边界。要预生成宽度 1 至 64，改用 --widths all。模型、源码、硬件、并行布局或 KV 几何变化后需要重新生成。默认表目录为仓库根目录下的 catalog。未命中的形状在线构建。TP1 和 TP2 的非 Decode 用完整 78 层时间线。
+
+## dev 原生预测准备缓存
+
+`ordered` 回放默认启用。每个完成源码校验的计算进程为固定模型、硬件和部署持有一个 `PredictionPreparation`。每批单独进入 `prediction_cache_scope`，只跨批保留 dev 标记为可复用的构建结构，退出时释放该作用域内的临时价格和绑定。连续 Decode 仍按步串行求价，原有 Attention 和 MoE 精确缓存的判定不变。完整 78 层对照以及 TP1、TP2 的非 Decode 回退仍走原路径。切换源码或部署需重启计算进程。
+
+该开关独立于 MoE 加速。现有 PR #3 离线目录可直接使用。查看 `.worker` 中的 `prediction_preparation` 确认配置。按上节准备环境后可进行逐批对照。
+
+```bash
+GLM53_PREDICTION_PREP=0 bash "$K/batch.sh" 8 2 "$out/prep-off" --workload "$K/workloads/four.json"
+GLM53_PREDICTION_PREP=1 bash "$K/batch.sh" 8 2 "$out/prep-on" --workload "$K/workloads/four.json"
+"$PYTHON" "$K/review.py" "$out/prep-off" "$out/prep-on"
+```
 
 ## MoE 加速与对照
 
