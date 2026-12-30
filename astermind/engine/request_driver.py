@@ -18,7 +18,7 @@ def select_request_paths(sim):
     if cfg.timeline_granularity == "batch":
         return None
     summary = getattr(sim, "_fast_summary", None)
-    if (cfg.compute_mode not in ("fast_mode", "detail_mode", "kernelplan_mode", "kernel_lut_mode") or cfg.compute_placement == "engine"
+    if (cfg.compute_placement == "engine"
             or sim.host.controller or sim.executor.boundary_listeners
             or getattr(summary, "on_step", None) is not None
             or any(not hasattr(c, "supports_cell_compute") or not c.supports_cell_compute()
@@ -351,22 +351,8 @@ class RequestDriver:
                            max_model_len=cell.max_model_len, stream_outputs=not self.deliver_on_completion)
             if getattr(self, "group_outputs", False):
                 options["group_outputs"] = True
-            if (getattr(self.sim.config, "fast_stable_decode", False)
-                    and self.sim.config.compute_mode == "fast_mode"):
-                options["stable_decode"] = True
-                options["decode_burst"] = getattr(self.sim.config, "fast_decode_burst", True)
-            window = getattr(self.sim.config, "fast_decode_reuse_window", 0)
-            if window > 1:
-                options["decode_reuse_window"] = window
-            table = getattr(self.sim.config, "fast_decode_table", None)
-            if table or (table is None and window > 1):
-                options.update(decode_table=True,
-                               kv_width=getattr(self.sim.config, "fast_decode_kv_bucket", 512),
-                               batch_width=getattr(self.sim.config, "fast_decode_batch_bucket", 4))
-            if getattr(self.sim.config, "fast_prefill_reuse", False):
-                options["prefill_reuse"] = True
-            if getattr(self.sim.config, "fast_wide_batch_reuse", False):
-                options["wide_batch_reuse"] = True
+            if getattr(self.sim, "glm_replay", None) is not None:
+                options["glm_replay"] = self.sim.glm_replay
             inputs = self.arrivals.pop(key, ())
             replies = self.replies.pop(key, ())
             if getattr(self, "cell_frames", None) is not None:

@@ -336,16 +336,14 @@ class Replay:
             Path(self.cfg["prefix"] + ".kv").write_text(json.dumps(self.observer.stats))
 
 
-def install(worker, path):
+def install(worker, *, cfg):
     start = clock()
-    cfg = json.loads(Path(path).read_text())
-    if (
-        not worker.fast_plans
-        or (cfg["pp"] > 1 and not hasattr(worker.transport, "private"))
-        or worker.backend.batch_reuse
-        or worker.backend.decode_rows
-    ):
-        raise ValueError("SysPrism replay requires private Fast mode, no whole-batch reuse/table")
+    cfg = dict(cfg)
+    cell = worker.detail_config
+    if (not cell.glm_replay or worker.fast_plans is not None or worker.sysprism
+            or (cell.tensor_parallel_size, cell.pipeline_parallel_size) != (cfg["tp"], cfg["pp"])
+            or (cfg["pp"] > 1 and not hasattr(worker.transport, "private"))):
+        raise ValueError("SysPrism replay requires the configured private Fast TP/PP layout")
     if cfg.get("cells", 1) > 1:
         if _POOL.get() is None:
             raise RuntimeError("need inline private Cell workers")

@@ -1,5 +1,7 @@
 # Engine 的 Session KV 目录与 Fast Decode 在线复用
 
+> 历史记录。旧整批复用与离线估时表的配置已移除，当前运行入口见[执行说明](detail-acceleration.md)。
+
 ## 调度器读取状态
 
 在 Engine 中调用 `sim.kv_view(cell_id, session_id)`。省略任一参数即可查询对应维度的全部记录。调度热路径可直接查 `sim.kv.rows[cell_id].get(session_id)`。查询快照会复制结果，避免在每次请求的打分循环里展开整张表。

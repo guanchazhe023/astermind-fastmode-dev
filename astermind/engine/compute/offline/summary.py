@@ -196,24 +196,6 @@ class FastSummary:
             simulation.loop.events.count_only = True
             simulation._stream_arrivals = True
         for key, cell in simulation.cells.items():
-            # Auto placement can keep the native rank schedulers and execute
-            # their shared plan in the Engine. Preserve the old opt-in for
-            # structural reuse, with fresh routing and native prices each step.
-            plans = getattr(getattr(cell, "execution", None), "fast_plans", None)
-            if (plans is not None and simulation.config.fast_approximate_prefill
-                    and simulation.config.fast_approximate_decode):
-                plans.sample_full_plan = True
-                executor = simulation.executors[key]
-                if (simulation.config.compute_placement == "auto"
-                        and simulation.config.timeline_granularity == "auto"
-                        and on_step is None and not simulation.config.migrations
-                        and not simulation.executor.boundary_listeners
-                        and not executor._on_batch_complete and not hasattr(executor, "prepare_batch")):
-                    from ..fast_mode.coordinated import CoordinatedPlans
-                    owners = {(p.pool_name, p.rank): p.satellite_id for p in executor.placements.values()}
-                    plans.coordinated = CoordinatedPlans(cell.execution, owners)
-                    executor.prepare_batch = plans.coordinated.prepare
-                    executor.fast_summary = True
             bind(cell, "steps", key + ".steps", step)
             bind(cell, "load_history", key + ".load_history", load)
             bind(simulation.executors[key], "records", key + ".batches", batch)

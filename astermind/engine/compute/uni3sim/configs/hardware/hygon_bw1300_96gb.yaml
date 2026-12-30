@@ -1,0 +1,63 @@
+# Sugon scaleX40-3G product brief v2.1 (2026-11-11), p. 3, per GPU.
+# Decimal SI, nominal dense scenario. FP32 is the FMA scale reference.
+# TF32 192 and FP64 24 TFLOP/s have no separate service in this model.
+hardware_id: hygon_bw1300_96gb
+clock_domains: {}
+components:
+  - name: tensor_bf16
+    count: 1
+    type: compute
+    role: compute_tensor
+    scope: shared
+    capacity_per_second: 383000000000000
+  - name: tensor_fp16
+    count: 1
+    type: compute
+    role: compute_tensor_fp16
+    scope: shared
+    capacity_per_second: 383000000000000
+  - name: tensor_fp8
+    count: 1
+    type: compute
+    role: compute_tensor_fp8
+    scope: shared
+    capacity_per_second: 767000000000000
+  - name: tensor_int8
+    count: 1
+    type: compute
+    role: compute_tensor_int8
+    scope: shared
+    capacity_per_second: 767000000000000
+  - name: vector_fp32
+    count: 1
+    type: compute
+    role: compute_fma
+    scope: shared
+    capacity_per_second: 48000000000000
+  - name: dram
+    count: 1
+    type: memory
+    role: dram
+    scope: shared
+    capacity_per_second: 2400000000000
+    size_bytes: 96000000000
+resource_groups: []
+memory_subsystem:
+  l2_partition_count: 1
+scheduling: {}
+# pp. 4, 9, 14: one Clos domain across 10 four-GPU trays.
+# HSL 400 and PCIe 128 GB/s duplex, each shared across peers.
+interconnect:
+  scale_up_link: hsl
+  scale_up_domain_kind: fixed_system
+  scale_up_max_devices: 40
+  scale_up_unidir_bw_GB_s: 200
+  host_pcie: {generation: 5, lanes: 16}
+  # Gen5 x16: 64 GB/s nominal per direction, 128b/130b before transactions.
+  pcie_bw_bytes_s: 63015384615.38461
+  parameter_source: sugon_scalex40_3g_v2_1_p3_p4_p14_duplex_pcie_128b130b
+features:
+  kernel_memory_model: roofline
+  kernel_dtype: bf16
+  async_output_release: self
+  parameter_source: sugon_scalex40_3g_v2_1_p3_rated_per_gpu

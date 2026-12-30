@@ -319,29 +319,14 @@ class SendCalendar:
                 shift = at - now - cal.arrivals[k-1]
             lanes.append(Lane(cal, relay, identity, slot, k, shift, remaining))
 
-        independent = False
-        max_concurrent = None
-        if getattr(getattr(d.sim, "config", None), "fast_approximate_decode", False):
-            independent = separate_pools(lanes)
-            peak = c.stats["peak_active_flows"]
-            if independent and sum(l.calendar.peak for l in lanes) > peak:
-                # Certify the recorded peak over this actual interval, even
-                # when summing unrelated per-Cell maxima is too pessimistic.
-                max_concurrent = peak // max(l.calendar.peak for l in lanes)
-        cut = safe_cut(lanes, limit, independent, max_concurrent)
+        cut = safe_cut(lanes, limit)
         if cut is None:
             return False
         # Validate every future identity before mutating any live state.
         names = set()
-        live_starts = set()
         for lane in lanes:
             cal = lane.calendar
             last_slot = cal.slots[lane.last]
-            if independent:
-                registration = cal.starts[cal.first[last_slot]] + lane.shift
-                if registration in live_starts:
-                    return False
-                live_starts.add(registration)
             lane.ids = tuple(lane.relay.prefix + name for name in cal.names[lane.slot+1:last_slot+1])
             names.update(lane.ids)
             # Count intervening operator registrations and P2Ps in true
@@ -351,9 +336,6 @@ class SendCalendar:
             for other in lanes:
                 graph = other.calendar
                 pos = bisect_left(graph.starts, start-other.shift, other.first, other.last+1)
-                if (independent and other is not lane and pos <= other.last
-                        and graph.starts[pos] + other.shift == start):
-                    return False
                 slot = graph.slots[pos-1] if pos > other.first else other.slot
                 base += graph.totals[pos][2] - graph.totals[other.first][2] + slot - other.slot
             lane.base = base + int(lane.last == cal.first[last_slot])
@@ -368,10 +350,6 @@ class SendCalendar:
             return False
         self.backoff = 0
         self._commit(c, lanes, others, now, cut)
-        if independent:
-            d.counts["independent_pool_windows"] += 1
-            if max_concurrent is not None:
-                d.counts["bounded_peak_windows"] += 1
         return True
 
     def _commit(self, c, lanes, others, now, cut):

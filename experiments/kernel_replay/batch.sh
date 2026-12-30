@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
-# Batch-scoped GLM-5.3 routing and bounded stable Decode. For native
-# controls use --scheduler native and/or --expert-scope stage.
+# Ordered replay shares one expert sample per batch. Override with --expert-scope stage.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 tp=${1:?Expected TP PP output-prefix}; pp=${2:?Expected PP}; out=${3:?Expected new output prefix}
@@ -11,4 +10,4 @@ for arg in "$@"; do
   case "$arg" in --tp|--pp|--tp=*|--pp=*|--catalog*) echo "Use positional TP and PP" >&2; exit 2;; esac
 done
 exec bash "$here/run.sh" ordered "$out" --tp "$tp" --pp "$pp" --catalog "$table" \
-  --expert-scope batch --scheduler burst "$@"
+  --scheduler burst "$@"

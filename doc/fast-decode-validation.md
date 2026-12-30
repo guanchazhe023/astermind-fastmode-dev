@@ -1,5 +1,7 @@
 # Fast 连续 Decode 验证
 
+> 历史记录。旧整批复用与离线估时表的配置已移除，当前运行入口见[执行说明](detail-acceleration.md)。
+
 ## 测试条件
 
 主流程启用 Fast、`fast_stable_decode`、请求级时间线、`output_delivery="on_completion"`、Cell 内独立 ISL 和离线表的 `family` 策略。每 Cell 4 颗卫星，每星 2 张 H200，TP2 × PP4，DP1，EP1。vLLM 0.30.0，同步长度回放，最大上下文 40,960，分块上限 4,096，关闭前缀缓存。WSL CPU 单进程，各模型串行运行。

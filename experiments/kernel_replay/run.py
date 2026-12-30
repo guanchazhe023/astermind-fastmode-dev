@@ -107,11 +107,19 @@ def scene(args):
     return cfg
 
 
-def run(args):
-    if args.mode == "full" and args.expert_scope != "stage":
+def resolve_expert_scope(mode, scope=None, *, independent_moe=False):
+    """Use one new sample per batch in ordered replay. Keep the full reference stage-local."""
+    if scope is None:
+        scope = "batch" if mode == "ordered" else "stage"
+    if mode == "full" and scope != "stage":
         raise ValueError("full is the unmodified dev reference. Use ordered for batch scope.")
-    if args.independent_moe and args.expert_scope != "batch":
+    if independent_moe and scope != "batch":
         raise ValueError("--independent-moe is a batch-scope validation control")
+    return scope
+
+
+def run(args):
+    args.expert_scope = resolve_expert_scope(args.mode, args.expert_scope, independent_moe=args.independent_moe)
     if args.cells < 1 or args.max_span < 1 or args.steps < 3 or args.isl <= 0:
         raise ValueError("need a positive link, steps >=3, and max-span >=1")
     if any(os.getenv(k) for k in ("SYSPRISM_INTERVAL_LRU", "SYSPRISM_EXPERT_DRAWS", "SYSPRISM_LRU_CHECK")):
@@ -181,14 +189,11 @@ def run(args):
         stack.enter_context(patch.object(cls, key, wrapped))
 
     with ExitStack() as stack:
-        # This explicit replay owns the device price. Keep the Fast worker and
-        # its private network grants without constructing a second DetailBridge.
-        stack.enter_context(patch("astermind.engine.simulation._sysprism_fast", return_value=False))
-        stack.enter_context(patch.dict(os.environ, {"ASTERMIND_SYSPRISM_REPLAY": str(prefix) + ".options"}))
-        from .worker import shared_service
+        from functools import partial
+        from .worker import install, shared_service
 
         stack.enter_context(shared_service(shared=args.cells > 1))
-        sim = stack.enter_context(Simulation(spec, share_cpu_imports=False))
+        sim = stack.enter_context(Simulation(spec, glm_replay=partial(install, cfg=options)))
         summary = None
         if args.summary:
             from astermind.engine.compute.offline.summary import FastSummary
@@ -246,7 +251,8 @@ if __name__ == "__main__":
     p.add_argument("--steps", type=int, default=12)
     p.add_argument("--workload")
     p.add_argument("--catalog")
-    p.add_argument("--expert-scope", choices=("stage", "batch"), default="stage")
+    p.add_argument("--expert-scope", choices=("stage", "batch"),
+                   help="ordered shares one draw per batch by default. full always samples per stage.")
     p.add_argument("--independent-moe", action="store_true",
                    help="reprice each physical stage with identical batch-level expert loads")
     p.add_argument("--dev", default=os.environ.get("SYSPRISM_SRC"))

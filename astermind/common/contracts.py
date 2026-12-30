@@ -20,17 +20,8 @@ class Contract(BaseModel):
 PUBLIC_COMPUTE_MODES = (("detail_mode", "Detail Mode"), ("fast_mode", "Fast Mode"))
 
 
-def _compute_mode_schema(schema):
-    # Offer only the two current choices. Old files may omit the mode and
-    # rely on the original midlayer dispatch, so keep that default internal.
-    schema["enum"] = [key for key, _ in PUBLIC_COMPUTE_MODES]
-    schema.pop("default", None)
-
-
 class ComputeModeConfig(Contract):
-    compute_mode: Literal[
-        "detail_mode", "fast_mode", "midlayer", "roofline", "kernelplan_mode", "kernel_lut_mode"
-    ] = Field(default="midlayer", json_schema_extra=_compute_mode_schema)
+    compute_mode: Literal["detail_mode", "fast_mode"] = "detail_mode"
     detail_prediction_method: Literal["midlayer", "roofline"] | None = None
 
     @field_validator("compute_mode", mode="wrap")
@@ -49,16 +40,11 @@ class ComputeModeConfig(Contract):
         if not isinstance(value, dict):
             return value
         legacy = value.get("compute_mode")
-        if legacy in ("kernalplanmode", "kernelplanmode", "kernalplan_mode"):
-            return {**value, "compute_mode": "kernelplan_mode"}
-        if "compute_mode" not in value and value.get("detail_prediction_method") is not None:
-            return {**value, "compute_mode": "detail_mode"}
         if legacy in ("midlayer", "roofline"):
             explicit = value.get("detail_prediction_method")
             if explicit is not None and explicit != legacy:
                 raise ValueError("legacy compute_mode conflicts with detail_prediction_method")
-        if legacy == "batch_roofline":
-            return {**value, "compute_mode": "fast_mode"}
+            return {**value, "compute_mode": "detail_mode", "detail_prediction_method": legacy}
         return value
 
     @model_validator(mode="after")
@@ -69,6 +55,6 @@ class ComputeModeConfig(Contract):
 
     @property
     def executor_compute_mode(self):
-        if self.compute_mode in ("detail_mode", "kernelplan_mode", "kernel_lut_mode"):
+        if self.compute_mode == "detail_mode":
             return self.detail_prediction_method or "midlayer"
         return self.compute_mode

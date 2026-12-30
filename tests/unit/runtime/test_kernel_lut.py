@@ -50,8 +50,8 @@ class KernelLUTTests(TestCase):
                             coordinate(att, ((0, 0), (511, 250))))
 
     def test_real_plans_and_cell_scope(self):
-        self.assertEqual(ComputeModeConfig(compute_mode="kernel_lut_mode").executor_compute_mode,
-                         "midlayer")
+        with self.assertRaises(ValueError):
+            ComputeModeConfig(compute_mode="kernel_lut_mode")
         config = replace(configuration(), kernelplan_templates=True, kernel_lut=True)
         e = runtime(config, False)
         other = runtime(config, False)

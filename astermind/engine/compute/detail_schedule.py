@@ -1,4 +1,4 @@
-"""Exact request-mode execution of SysPrism plans without per-kernel trace rows."""
+"""Exact request-mode execution of Uni3Sim plans without per-kernel trace rows."""
 from heapq import heappop, heappush
 from itertools import count
 
@@ -15,7 +15,7 @@ class _Layout:
     """Immutable logical occurrences in the same order as the tracing executor."""
 
     def __init__(self, plan, resources, token):
-        from .sysprism.src.serving.kernel_lowering.execution_timeline import (
+        from .uni3sim.src.serving.kernel_lowering.execution_timeline import (
             _logical_schedule, _plan_schedule_inputs,
         )
         self.token = token
@@ -43,7 +43,7 @@ class _Layout:
 def request_plan(result, owners, bridge, transfer):
     """Use only SysPrism's verified schedule identity. Always read the new prices and wire payloads."""
     from src.kernel.kernel_spec import KernelKind
-    from .sysprism.src.serving.kernel_lowering.execution_timeline import (
+    from .uni3sim.src.serving.kernel_lowering.execution_timeline import (
         _device_structure_token, _plan_resource_index,
     )
     plan = result.physical_kernel_plan

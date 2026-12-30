@@ -9,7 +9,6 @@ from astermind.engine.clock import Time
 from src.serving.request_gen.request_stream import RequestSpec
 
 from .batch_executor import RuntimeBatchExecutor
-from .cell_compute import TimedPlan
 from .cell_lookahead import PrivatePrefix, add_communication, communication_counts
 from .offline.summary import count_step
 from .serving import ServingScheduler
@@ -96,54 +95,13 @@ class LocalBackend:
         self.control, self.compute = control, compute
         self.plan = getattr(control, "plan_local_step", control.plan_step)
         self.read_kv_bytes = getattr(control, "local_kv_bytes", None)
-        self.batch_reuse = None
         self.decode_rows = None
-        self.project_decode = None
-        self.commit_private = None
-        graphs = getattr(compute, "table_graphs", None)
-        if graphs is not None:
-            from .table_decode import DecodeRows
-            self.decode_rows = DecodeRows.create(control, graphs)
-            if self.decode_rows is not None:
-                control._decode_rows = self.decode_rows
-                self.project_decode = graphs.project_decode
 
     def plan_cell_batch(self, now):
-        while True:
-            step = self.plan(now)
-            if self.decode_rows is None:
-                break
-            if self.decode_rows.boundary_plan is not None:
-                bound, self.decode_rows.boundary_plan = self.decode_rows.boundary_plan, None
-                return step, bound
-            if self.decode_rows.pages is None:
-                self.decode_rows.observe(step)
-                break
-            if step is None:
-                break
-            if (self.commit_private is not None and self.batch_reuse is None
-                    and self.decode_rows.current is step and len(step.schedule.requests) > 1):
-                # Prices still come from this decision's exact routing draws.
-                # If the path is not ordered, hand the issued plan directly
-                # to the ordinary executor without a second prediction.
-                bound = self.project_decode(step.schedule, multiple=True)
-                if bound is None:
-                    break
-                if not isinstance(bound, TimedPlan) or not bound.native.get("ordered_path"):
-                    return step, bound
-            else:
-                bound = self.project_decode(step.schedule)
-            if bound is None:
-                break
-            if self.commit_private is None:
-                return step, bound
-            now = self.commit_private(step, bound)
-            if now is False:
-                return step, bound
-        if self.batch_reuse is not None:
-            cached = self.batch_reuse.lookup(step, now)
-            if cached is not None:
-                return step, cached
+        step = self.plan(now)
+        # GLM replay may mirror native vLLM pages for stable scheduling.
+        if self.decode_rows is not None and self.decode_rows.pages is None:
+            self.decode_rows.observe(step)
         return (step, self.compute.predict(step)) if step is not None else (None, None)
 
     def complete_step(self, step, end):
@@ -152,8 +110,6 @@ class LocalBackend:
             return
         self.control.complete_step(step, end, execute_model=False,
                                    execute_transfers=False, sample_tokens=False)
-        if self.batch_reuse is not None:
-            self.batch_reuse.completed(step, end)
 
     def has_work(self):
         return self.control.has_work()
@@ -167,14 +123,6 @@ class RequestWorker(ServingScheduler):
     """Run the existing scheduler, KV accounting and executors inside vLLM."""
     def __init__(self, control, compute, options, audit_device):
         self.audit_device = audit_device
-        if getattr(compute, "table_graphs", None) is not None:
-            # This is the simulator's request adapter, not the vLLM scheduler.
-            from src.serving.backend.vllm import _NativeVLLMControlPlane
-            if isinstance(control, _NativeVLLMControlPlane):
-                from .table_pages import changed_runs, compile_cache_charge
-                control._bind_table_charges(compile_cache_charge)
-                control._table_block_checks = True
-                control._table_changed_runs = changed_runs
         net = compute.network
         net.request_mode = True
         self.sysprism = getattr(compute.execution, "sysprism_detail", None) is not None
@@ -188,10 +136,11 @@ class RequestWorker(ServingScheduler):
         executor = RuntimeBatchExecutor(net.cell_id, loop, self.transport, net.placements,
                                         on_batch_complete=self._batch)
         self.fast_plans = getattr(compute.execution, "fast_plans", None)
-        self.group_outputs = self.fast_plans is not None and options.get("group_outputs", False)
-        executor.fast_summary = self.fast_plans is not None
+        replay = options.get("glm_replay")
+        executor.fast_summary = self.fast_plans is not None or replay is not None
+        self.group_outputs = executor.fast_summary and options.get("group_outputs", False)
         self.reported_stats = Counter()
-        self.defer_performance_stats = executor.fast_summary or executor.table_summary
+        self.defer_performance_stats = executor.fast_summary
         # This private worker has exactly one DP replica and immutable placement.
         executor.local_programs = (executor.fast_summary
                                    and len({p.satellite_id for p in net.placements}) == 1)
@@ -201,11 +150,6 @@ class RequestWorker(ServingScheduler):
                 loop, net.policy, options.get("cell_horizon"),
                 latency_tolerance=options.get("isl_latency_tolerance", 0.01))
             self.transport.network = self.transport.private
-            graphs = getattr(compute, "table_graphs", None)
-            if graphs is not None and graphs.execution.kernel_lut.isolated_isl is None:
-                graphs.compact = True
-                graphs.attach_frame(self.transport.private, executor)
-                executor.table_summary = True
         elif executor.fast_summary and not executor.local_programs:
             from .fast_mode.relay import CellTransfers
             from .fast_mode.grants import CellGrants
@@ -214,24 +158,6 @@ class RequestWorker(ServingScheduler):
         executor.records = deque(maxlen=0)
         executor.input_distributions = deque(maxlen=0)
         backend = LocalBackend(control, compute)
-        if options.get("stable_decode", False) and backend.decode_rows is not None:
-            from .table_stable import StableSchedule
-            backend.decode_rows.stable = StableSchedule.create(
-                backend.decode_rows, burst=options.get("decode_burst", False))
-        window = options.get("decode_reuse_window", 0)
-        prefill = options.get("prefill_reuse", False)
-        private = getattr(self.transport, "private", None)
-        table = options.get("decode_table", False)
-        if ((window > 1 or table or prefill) and self.fast_plans is not None
-                and (executor.local_programs or private is not None)
-                and compute.config.data_parallel_size == 1 and not compute.config.enable_expert_parallel
-                and self.fast_plans.programs.enabled):
-            from .fast_mode.batch_reuse import BatchReuse
-            routed = bool(getattr(compute.execution.model, "num_experts", 0))
-            backend.batch_reuse = BatchReuse(
-                window, private, self.fast_plans.stats, prefill=prefill, table=table,
-                batch_width=options.get("batch_width", 4), kv_width=options.get("kv_width", 512),
-                wide=options.get("wide_batch_reuse", False), routed=routed)
         super().__init__(net.cell_id, loop, backend, compute.execution,
                          self._finish_request, max_model_len=options["max_model_len"],
                          on_output=self._token_output if options.get("stream_outputs", False) else None,
@@ -249,11 +175,8 @@ class RequestWorker(ServingScheduler):
             if enter is not None:
                 enter()
 
-        import os
-        replay = os.getenv("ASTERMIND_SYSPRISM_REPLAY")
-        if replay:
-            from experiments.kernel_replay.worker import install
-            install(self, replay)
+        if replay is not None:
+            replay(self)
 
     def storage_rpc(self, name, *args):
         return getattr(self.backend.control, name)(*args)
@@ -312,131 +235,9 @@ class RequestWorker(ServingScheduler):
     def _failure(self, failure):
         self.failures.append(failure)
 
-    def _start_planned_step(self, step, plan):
-        """Keep a priced Decode crossing a grant in the same local queue.
-
-        A stable nonterminal decision has no distribution, submission or
-        completion listener to notify. Its KV changes belong to dispatch,
-        while feedback and counters belong to the event at priority one.
-        Keep the real step visible to progress queries and new admissions.
-        """
-        backend = self.backend
-        executor = self.batch_executor
-        if (backend.commit_private is None or backend.batch_reuse is not None
-                or backend.decode_rows is None or backend.decode_rows.current is not step
-                or self._waiting or not executor.table_summary or executor.records.maxlen != 0
-                or self._migration_pause is not None or self._pool_failure
-                or self.on_native_step is not None or self.steps.native_step != self._step
-                or executor._on_batch_complete != self._batch or executor._active
-                or executor._on_batch_boundary is not None or self._on_output is not None
-                or self.loop.next_at is not None or self._pause()
-                or not isinstance(plan, TimedPlan) or not plan.native
-                or not plan.native.get("ordered_path")):
-            return super()._start_planned_step(step, plan)
-        # DecodeRows.current exists only for synchronous, nonterminal,
-        # one-token rows with no preemption or prefix hit.
-        for row in step.schedule.requests:
-            if not self._progress[row.request_id]["generated_tokens"]:
-                return super()._start_planned_step(step, plan)
-        now = self.loop.now_s
-        self._inflight = step, now
-        if step.kv_cache_events:
-            self._apply_kv(step, releasing=False)
-        self._record_load()
-        executor._active.add(step.schedule.pool_name)
-        self.loop.schedule(now + plan.native["duration"], 1, "batch:complete",
-                           self._finish_ordered_step, owner_id=self.cell_id)
-
-    def _finish_ordered_step(self):
-        # No clock change or priority change at the grant. The ordinary
-        # path still owns interruptions including newly queued requests.
-        executor = self.batch_executor
-        executor._active.remove(self.backend.decode_rows.pool)
-        end = self.loop.now_s
-        if (self._pool_failure or self._closed or self._waiting or self._migration_pause is not None
-                or self._dispatch_pending or self.on_native_step is not None
-                or self.backend.commit_private is None):
-            self._complete_step(end)
-        else:
-            step, start = self._inflight
-            self._finish_decode(step, end - start, end)
-            self._inflight = None
-            self._record_load()
-            self.backend.decode_rows.stats["ordered_boundary_steps"] += 1
-        self.counts["batches"] += 1
-        self.counts["detail"] += 1
-        self._continue_batch()
-
-    def _finish_decode(self, step, duration, end):
-        self.active_ticks += duration.ticks
-        for row in step.schedule.requests:
-            self._progress[row.request_id]["decode_active_s"] += duration
-        self.backend.decode_rows.complete(step)
-        self.steps.count += 1
-        self.steps.native_step(step)
-        for row in step.schedule.requests:
-            progress = self._progress[row.request_id]
-            progress["generated_tokens"] += 1
-            progress["last_token_s"] = end
-
-    def _commit_private(self, step, plan):
-        """Retire one real, ordered decode within an exclusive time grant.
-
-        The native scheduler has already issued this step, and the same
-        output update runs here as on callback completion. No event can
-        observe an intermediate state. Any tie keeps the ordinary callback.
-        """
-        loop = self.loop
-        if (self.backend.decode_rows.current is not step or loop.next_at is not None
-                or self._inflight is not None or self._pause() or self._dispatch_pending
-                or self._migration_pause is not None or self._closed or self._pool_failure
-                or not plan.native.get("ordered_path")):
-            return False
-        duration = plan.native["duration"]
-        end_ticks = loop.now_s.ticks + duration.ticks
-        if self._grant_limit is not None and end_ticks >= self._grant_limit.ticks:
-            return False
-        rows = step.schedule.requests
-        for row in rows:
-            if row.request_id in self._waiting or not self._progress[row.request_id]["generated_tokens"]:
-                return False
-        if step.kv_cache_events:
-            self._apply_kv(step, releasing=False)
-        self.peak = max(self.peak, self._kv_bytes)
-        self.counts["load_samples"] += 2
-        loop.now_s = Time.from_ticks(end_ticks)
-        self.counts["batches"] += 1
-        self.counts["detail"] += 1
-        self._finish_decode(step, duration, loop.now_s)
-        self.backend.decode_rows.stats["direct_table_steps"] += 1
-        if (self.backend.batch_reuse is None and not self._waiting
-                and self._kv_capacity is not None and self.steps.native_step == self._step):
-            self.backend.decode_rows.continuation = (self._run_ready if len(rows) == 1
-                                                     else self._run_group)
-        return loop.now_s
-
-    def _run_ready(self, rows, rid, request):
-        from .table_retire import run_ready
-        return run_ready(self, rows, rid, request, prepare_boundary=True)
-
-    def _run_group(self, rows, computed):
-        from .table_retire import run_group
-        return run_group(self, rows, computed)
-
     def _continue_batch(self):
         # Leave the next plan open to admissions at the same completion tick.
         if not self.completed and not self.failures:
-            # A grant often starts by retiring a batch issued in the previous
-            # grant. The new one need not reconstruct a warm-up step when the
-            # same native queue and page mirrors survived that boundary.
-            rows = self.backend.decode_rows
-            if (rows is not None and rows.pages and self.backend.commit_private is not None
-                    and self.backend.batch_reuse is None and not self._waiting
-                    and self._kv_capacity is not None and self.steps.native_step == self._step
-                    and not self._dispatch_pending and self._inflight is None
-                    and self._migration_pause is None and not self._closed
-                    and not self._pool_failure and self.loop.next_at is None):
-                rows.continuation = self._run_ready if len(rows.seed) == 1 else self._run_group
             super()._continue_batch()
 
     def _pause(self):
@@ -526,19 +327,9 @@ class RequestWorker(ServingScheduler):
             self.transport.resume(*reply)
         if prefix is None and self._inflight is None and not self._closed and self.backend.has_work():
             self._request_dispatch()
-        if (self.backend.decode_rows is not None and self.batch_executor.table_summary
-                and not self.storage_enabled and self._on_output is None
-                and self.batch_executor._on_batch_boundary is None and not self.fast_plans):
-            self._grant_limit = limit
-            self.backend.commit_private = self._commit_private
         if hasattr(self, "kernel_replay"):
             self.kernel_replay.limit = limit
-        try:
-            loop.run_before(limit, self._pause)
-        finally:
-            self.backend.commit_private = None
-            if self.backend.decode_rows is not None:
-                self.backend.decode_rows.continuation = None
+        loop.run_before(limit, self._pause)
         wake = loop.next_at
         if private is not None:
             if private.runtime.tasks:
@@ -561,9 +352,6 @@ class RequestWorker(ServingScheduler):
                 delta = value - self.reported_stats[key]
                 if delta:
                     self.counts["fast_" + key] = delta
-                    if key in ("decode_reuse_isl_operators", "prefill_reuse_isl_operators",
-                               "mixed_reuse_isl_operators"):
-                        self.counts["cell_isl_logical_operators"] += delta
                     self.reported_stats[key] = value
             # The execution profile is cumulative. Intermediate ISL
             # handshakes need current load and deltas, not a profile copy.
@@ -571,15 +359,6 @@ class RequestWorker(ServingScheduler):
                 self.worker_stats = self.execution.performance_stats()
             else:
                 self.worker_stats = None
-        if self.batch_executor.table_summary and self.worker_stats is None:
-            self.worker_stats = self.execution.performance_stats()
-        templates = getattr(self.execution, "kernelplan_templates", None)
-        if templates is not None:
-            for key, value in templates.stats.items():
-                delta = value - self.reported_stats[key]
-                if delta:
-                    self.counts["kernelplan_" + key] = delta
-                    self.reported_stats[key] = value
         observer = getattr(self.backend.control, "residency", None)
         return dict(at=loop.now_s, active_ticks=self.active_ticks,
                     active_since=self._inflight[1].ticks if self._inflight is not None else None,

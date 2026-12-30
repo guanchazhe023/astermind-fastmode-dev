@@ -95,33 +95,14 @@ class SimulationConfig(ComputeModeConfig):
     fast_cell_local_history: bool = False
     # Permit private Fast workers to overlap safe local work with other Cells.
     fast_cell_lookahead: bool = True
-    # Opt in to projecting slot-resident synchronous table steps. Every
-    # output is still applied by vLLM. Unsupported steps schedule normally.
-    fast_stable_decode: bool = Field(default=False, strict=True)
-    # Within fast_stable_decode only. Keep False for a one-step reference.
-    fast_decode_burst: bool = Field(default=True, strict=True)
     # Opt-in CPU SDK execution in the Engine's own Python process.
     cell_execution: Literal["in_process"] = "in_process"
-    # Legacy flags retain offline graph and network scheduling options only.
-    # Neither flag enables approximate operator timing or decode folding.
-    fast_approximate_decode: bool = False
-    # Opt-in, per-Cell approximate timing. A window includes its measured step.
-    fast_decode_reuse_window: int = Field(default=0, strict=True, ge=0, le=128)
-    # None upgrades an existing enabled Decode window to the range table.
-    # Explicit False retains the old bounded window for comparisons.
-    fast_decode_table: bool | None = None
-    fast_decode_kv_bucket: int = Field(default=512, strict=True, ge=1)
-    fast_decode_batch_bucket: int = Field(default=4, strict=True, ge=1)
-    fast_prefill_reuse: bool = False
-    # Widen the enabled tables only. Validate against Detail for the deployment.
-    fast_wide_batch_reuse: bool = False
     # Relative to each measured batch, never to the preceding snapshot.
     # Zero retains strict network identity, including link-budget diagnostics.
     fast_isl_latency_tolerance: float = Field(default=0.01, ge=0, le=0.01, allow_inf_nan=False)
     # Fast inference has one bandwidth ledger per Cell. The global option
     # is retained for paired experiments with the original shared network.
     fast_isl_scope: Literal["cell", "global"] = "cell"
-    fast_approximate_prefill: bool = False
     # Cell workers predict compute. Routing and event publication stay in Engine.
     compute_placement: Literal["auto", "cell", "engine"] = "auto"
     # Detail retains streaming delivery even on a request timeline.
@@ -220,16 +201,6 @@ class SimulationConfig(ComputeModeConfig):
     def validate_ids(self):
         if self.gateway_sync is not None and self.cell_selection != "scored":
             raise ValueError("gateway_sync requires cell_selection='scored'")
-        if (self.fast_decode_reuse_window or self.fast_decode_table or self.fast_prefill_reuse) and (
-                self.compute_mode != "fast_mode" or self.timeline_granularity == "batch"
-                or self.compute_placement == "engine" or self.fast_isl_scope != "cell"):
-            raise ValueError("batch timing reuse requires Fast request workers with Cell-local ISL")
-        if self.fast_approximate_prefill and (self.compute_mode != "fast_mode"
-                or self.timeline_granularity == "batch" or self.compute_placement == "engine"):
-            raise ValueError("approximate prefill requires Fast request workers")
-        if self.fast_approximate_decode and (self.compute_mode != "fast_mode"
-                or self.timeline_granularity == "batch" or self.compute_placement == "engine"):
-            raise ValueError("approximate decode requires Fast request workers")
         if self.fast_formation_distances_km and (
                 not self.fast_orbital_route_frames or self.fast_device_route_frames is not None
                 or not set(self.fast_formation_distances_km) <= set(self.physical_link_bindings.values())):
@@ -276,21 +247,6 @@ class SimulationConfig(ComputeModeConfig):
                 raise ValueError("duplicate Cell/request ID")
         if not self.cells:
             raise ValueError("at least one serving Cell required")
-        for cell in self.cells:
-            if cell.kernel_table_file is None:
-                if cell.isolated_isl_table_file:
-                    raise ValueError("isolated_isl_table_file requires kernel_table_file")
-                if cell.kernel_table_policy != "strict":
-                    raise ValueError("kernel_table_policy requires kernel_table_file")
-                continue
-            if self.compute_mode != "fast_mode":
-                raise ValueError("kernel_table_file requires fast_mode")
-            if cell.isolated_isl_table_file and (cell.fast_link_contention or cell.kernel_table_policy != "strict"):
-                raise ValueError("isolated ISL requires strict tables and independent operators")
-            if (cell.fast_roofline or cell.fast_glm_dsa_score or cell.fast_kv_pool_blocks
-                    or self.fast_approximate_prefill or self.fast_approximate_decode
-                    or self.fast_decode_reuse_window or self.fast_decode_table or self.fast_prefill_reuse):
-                raise ValueError("offline kernel tables cannot be combined with other timing shortcuts")
         if self.compute_mode == "fast_mode":
             if self.migrations and self.fast_isl_scope != "cell":
                 raise ValueError("Fast KV migration requires separate inference bandwidth domains")

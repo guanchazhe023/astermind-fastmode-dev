@@ -8,7 +8,6 @@ from astermind.common.bootstrap import activate
 
 activate()
 from astermind.engine.clock import ticks, Time
-from astermind.engine.compute.table_retire import run_ready
 from astermind.engine.compute.fast_mode.native import uniform_active, uniform_counts
 from astermind.engine.compute.table_paths import compute_columns, paths, PathProgram
 from astermind.engine.compute.kernel_table import _Surface
@@ -382,129 +381,6 @@ class OrderedTransferTest(TestCase):
         self.assertIsNone(frame.ordered_table(first, 2))
 
 
-class PrivateGroupTest(TestCase):
-    def test_merged_group_keeps_route_steps_and_one_pending_boundary(self):
-        from astermind.engine.compute.table_retire import run_group
-        # The first step obtains reservations, then two private steps fit.
-        # The fourth ends at the arrival and must be issued exactly once.
-        w, rows, h, issued, prices, feedback = self.fixture(limit=852)
-        c = rows.control
-        c._requests["b"].output_tokens = 7
-        issue = rows.issue
-        def reserve(computed, pages, deadlines):
-            deadlines.update(dict.fromkeys(rows.seed, (220, 0, 0)))
-            return issue(computed, pages)
-        rows.issue = reserve
-        def commit(rows, count):
-            feedback.append(("combined", count))
-            c._step_index += count
-            for r in c.scheduler.running:
-                r.num_tokens += count
-                r.num_computed_tokens += count
-                r.output_token_ids.extend([1] * count)
-                c._computed_high_watermark[r.request_id] += count
-        def project(ids):
-            issued.append(tuple(r.num_computed_tokens for r in c.scheduler.running))
-            for req in c.scheduler.running:
-                req.num_computed_tokens += 1
-            return NS(num_scheduled_tokens=dict.fromkeys(ids, 1))
-        rows.stable = NS(prepare=lambda ids:ids, can_burst=lambda rows:True,
-                         issue=project, commit=commit)
-        self.assertEqual(run_group(w, rows, h), "retained")
-        self.assertEqual(feedback, ["raw", ("combined", 2)])
-        self.assertEqual(issued, [{"a":17, "b":193}, (20,196)])
-        self.assertEqual(prices, [(f"main:vllm:{34+i}",(17+i,193+i)) for i in range(4)])
-        self.assertEqual((w.loop.now_s.ticks, w.steps.count, w.tokens["decode"]), (636,3,6))
-        self.assertEqual(rows.boundary_plan.native["duration"].ticks, 216)
-        self.assertEqual(w.backend.compute.table_graphs.stats["merged_decode_steps"], 2)
-
-    @staticmethod
-    def fixture(limit=None, change=None):
-        requests = {rid: NS(request_id=rid, num_computed_tokens=h, output_token_ids=[1],
-                       num_tokens=h+1, num_output_placeholders=0, spec_token_ids=[], status=NS(name="RUNNING"))
-                    for rid, h in [("a", 17), ("b", 193)]}
-        computed = {rid:r.num_computed_tokens for rid,r in requests.items()}
-        ids = tuple(requests)
-        scheduler = NS(requests=requests, running=list(requests.values()), waiting=[])
-        c = NS(scheduler=scheduler, _step_index=34, _computed_high_watermark=computed.copy(),
-               _pending=[], _deferred_requests=[], _prefix_replay_active=dict.fromkeys(ids,False),
-               _requests={"a": NS(output_tokens=6), "b": NS(output_tokens=4)},
-               scheduler_config=NS(max_model_len=250))
-        # Two unobservable steps, then a terminal decision for b.
-        issued, prices, feedback = [], [], []
-        def issue(hist, pages, deadlines=None):
-            issued.append(hist.copy())
-            if len(issued)==change:
-                return "changed", None, None
-            for r in requests.values():
-                r.num_computed_tokens += 1
-            return "raw", ids, {}
-        def update(native):
-            feedback.append(native)
-            for r in requests.values():
-                r.num_tokens += 1
-                r.output_token_ids.append(1)
-        def quote(hist, identifier):
-            prices.append((identifier, tuple(hist.values())))
-            return NS(kernels=(1,2,3)), NS(count=1), sum(hist.values()), 0, 1, {}
-        frame = NS(runtime=NS(active={}, tasks={}, flows={}, isl=NS(usage={})), clear_finished=lambda:None,
-                   _finish=lambda duration,count:duration)
-        graphs = NS(layout="h", local_frame=frame, multi_decode=True, stats=Counter(),
-                    execution=NS(_phase_wall_time_s=Counter()), group_quote=quote,
-                    record_path=lambda *a,**kw:None)
-        rows = NS(layout="h", seed=ids, control=c, prefix="main:vllm:", pages={}, pool="main",
-                  issue=issue, feedback=update, materialize=lambda *a:"retained",
-                  _fallback=lambda native,*a:native, boundary_plan=None)
-        worker = NS(backend=NS(compute=NS(table_graphs=graphs)), _pause=lambda:False,
-            loop=NS(now_s=Time(),next_at=None), _progress={k:dict(generated_tokens=1,decode_active_s=Time())
-              for k in ids}, _kv_bytes=8,_kv_capacity=16,peak=8,active_ticks=0,steps=NS(count=0),
-            counts=Counter(),tokens=Counter(),_grant_limit=Time.from_ticks(limit) if limit else None,
-            on_native_step=None,audit_device=lambda:None)
-        return worker,rows,computed,issued,prices,feedback
-
-    def test_every_decision_uses_its_own_step_and_exact_history(self):
-        from astermind.engine.compute.table_retire import run_group
-        w,r,h,issued,prices,feedback=self.fixture()
-        self.assertIs(run_group(w,r,h), NotImplemented)
-        self.assertEqual(prices, [("main:vllm:34",(17,193)), ("main:vllm:35",(18,194))])
-        self.assertEqual([len(issued),len(feedback),w.steps.count,w.tokens["decode"]],[2,2,2,4])
-        self.assertEqual(w.loop.now_s.ticks,422)
-        self.assertEqual(w.active_ticks,422)
-        self.assertEqual(w._progress["b"]["generated_tokens"],3)
-        self.assertEqual(r.control._computed_high_watermark,{"a":19,"b":195})
-
-    def test_group_accounting_separates_priced_and_completed_boundaries(self):
-        from astermind.engine.compute.table_retire import run_group
-        for barrier in (None, 422):
-            w, r, h, issued, prices, feedback = self.fixture(limit=barrier)
-            shared = NS(kernels=(1, 2)), NS(count=1), {"offline_point": 12}
-            g = w.backend.compute.table_graphs
-            g.group_quote = lambda p, _: (*shared[:2], sum(p.values()), 3, 5, shared[2])
-            recorded = []
-            g.record_path = lambda *a, **kw: recorded.append((a[2:5], kw.get("routed")))
-            run_group(w, r, h)
-            self.assertEqual(recorded, [((2, 6, 10), shared[2])])
-            self.assertEqual(g.stats["routed_column_steps"], 2)
-            n = 2 if barrier is None else 1
-            self.assertEqual(g.stats["direct_table_steps"], n)
-            self.assertEqual(w.steps.count, n)
-            self.assertEqual(w.tokens["decode"], 2*n)
-            self.assertEqual(w._progress["a"]["decode_active_s"], w.loop.now_s)
-
-    def test_group_stops_before_tie_or_yields_preemption_without_rescheduling(self):
-        from astermind.engine.compute.table_retire import run_group
-        for change in (None,2):
-            w,r,h,issued,prices,feedback=self.fixture(limit=422,change=change)
-            self.assertEqual(run_group(w,r,h), "changed" if change else "retained")
-            self.assertEqual((len(issued),len(feedback),len(prices)),(2,1,1 if change else 2))
-            self.assertEqual(w.loop.now_s.ticks,210)
-            self.assertEqual(w._progress["a"]["generated_tokens"],2)
-            if change:
-                self.assertIsNone(r.boundary_plan)
-            else:
-                self.assertEqual(r.boundary_plan.native["duration"].ticks,212)
-
-
 class OrderedInputTest(TestCase):
     def test_repeated_wire_keeps_all_calls_and_validates_each_frame(self):
         from astermind.engine.compute.table_paths import transfer_aliases, matches_transfers, routed_duration
@@ -568,213 +444,30 @@ class OrderedInputTest(TestCase):
         self.assertIsNone(finish_ordered(f, 1, 1, 2))
 
 
-class OrderedBoundaryTest(TestCase):
-    def example(self, n):
-        from collections import deque
-        from astermind.engine.compute.request_worker import LocalQueue, RequestWorker
-        from astermind.engine.compute.cell_compute import TimedPlan
-        w = object.__new__(RequestWorker)
-        w.cell_id = "cell"
-        w.loop = LocalQueue()
-        w.loop.now_s = Time.from_ticks(19)
-        w._progress = {i: dict(generated_tokens=1, decode_active_s=Time()) for i in range(n)}
-        step = NS(schedule=NS(pool_name="main", requests=tuple(
-            NS(request_id=i, phase="decode", input_tokens=0, output_tokens=1,
-               scheduler_prefix_hit_tokens=0, content_prefix_hit_tokens=0) for i in range(n)),
-            preempted_request_ids=()), finished_request_ids=(),
-            kv_cache_events=(NS(action=KVCacheAction.ALLOCATE, bytes=13, request_id=0),))
-        order = []
-        rows = NS(pool="main", current=step, stats=Counter(),
-                  complete=lambda s: order.append(("update", s, w.loop.now_s.ticks)))
-        w.backend = NS(decode_rows=rows, batch_reuse=None, commit_private=w._commit_private)
-        w.batch_executor = NS(_on_batch_complete=w._batch, _on_batch_boundary=None,
-                              table_summary=True, _active=set(), records=deque(maxlen=0))
-        w._waiting = set()
-        w._pool_failure = w._migration_pause = w._on_output = w.on_native_step = None
-        w._dispatch_pending = w._closed = w.storage_enabled = False
-        w._kv_bytes = w.peak = w.active_ticks = 0
-        w._kv_capacity = 20
-        w.starts, w.failures, w.completed = [], [], []
-        w.steps = NS(native_step=w._step, count=0)
-        w.audit_device = lambda: None
-        w.counts, w.tokens, w.hits, w.content = (Counter() for _ in range(4))
-        w.transport = NS(releases=[], relay=None)
-        w._continue_batch = lambda: order.append(("continue", w.loop.now_s.ticks))
-        plan = TimedPlan({}, (), None, dict(ordered_path=True, duration=Time.from_ticks(7)))
-        return w, step, plan, order
+class DecodeBoundaryTest(TestCase):
+    def test_each_issued_batch_is_priced_and_completed_once(self):
+        from unittest.mock import Mock, call
+        from astermind.engine.compute.request_worker import LocalBackend
 
-    def test_publish_kv_at_dispatch_and_output_only_on_exact_completion(self):
-        for n in (1, 3):
-            w, step, plan, order = self.example(n)
-            w._start_planned_step(step, plan)
-            self.assertEqual((w._kv_bytes, w.peak), (13, 13))
-            w.loop.run_before(Time.from_ticks(26), w._pause)
-            self.assertFalse(order)
-            self.assertIs(w._inflight[0], step)
-            self.assertEqual(w.batch_executor._active, {"main"})
-            w.loop.schedule(Time.from_ticks(26), 1, "same", lambda: order.append("same"))
-            w.loop.run_before(Time.from_ticks(27), w._pause)
-            self.assertEqual(order, [("update", step, 26), ("continue", 26), "same"])
-            self.assertFalse(w.batch_executor._active)
-            self.assertIsNone(w._inflight)
-            self.assertEqual(w.active_ticks, 7)
-            self.assertEqual(w.tokens["decode"], n)
-            self.assertEqual((w.counts["batches"], w.counts["load_samples"]), (1, 2))
-            for r in w._progress.values():
-                self.assertEqual((r["last_token_s"].ticks, r["decode_active_s"].ticks,
-                                  r["generated_tokens"]), (26, 7, 2))
+        first, second = object(), object()
+        control, compute = Mock(), Mock()
+        control.plan_local_step.side_effect = [first, second, None]
+        compute.predict.side_effect = [17, 18]
+        backend = LocalBackend(control, compute)
+        for tick, step, price in [(0, first, 17), (17, second, 18)]:
+            self.assertEqual(backend.plan_cell_batch(tick), (step, price))
+            backend.complete_step(step, tick + price)
+        self.assertEqual(backend.plan_cell_batch(35), (None, None))
+        self.assertEqual(compute.predict.call_args_list, [call(first), call(second)])
+        self.assertEqual(control.complete_step.call_args_list, [
+            call(step, tick, execute_model=False, execute_transfers=False, sample_tokens=False)
+            for step, tick in ((first, 17), (second, 35))
+        ])
 
-    def test_arrival_during_inflight_resumes_ordinary_completion_once(self):
-        w, step, plan, order = self.example(1)
-        w._start_planned_step(step, plan)
-        w._waiting.add("incoming")
-        w._complete_step = lambda end: order.append(("normal", end.ticks))
-        w.loop.run_before(None, w._pause)
-        self.assertEqual(order, [("normal", 26), ("continue", 26)])
-        self.assertFalse(w.batch_executor._active)
-        self.assertEqual(w.counts["batches"], 1)
-
-    def test_listener_uses_ordinary_executor(self):
-        from unittest.mock import patch
+    def test_request_worker_honors_kv_and_listeners_through_native_dispatch(self):
+        from astermind.engine.compute.request_worker import RequestWorker
         from astermind.engine.compute.serving import ServingScheduler
-        w, step, plan, order = self.example(1)
-        w.on_native_step = order.append
-        with patch.object(ServingScheduler, "_start_planned_step") as call:
-            w._start_planned_step(step, plan)
-            call.assert_called_once_with(step, plan)
-        self.assertIsNone(w.loop.next_at)
-        self.assertEqual(w._kv_bytes, 0)
-
-
-class PrivateGrantTest(TestCase):
-    def test_stable_span_keeps_individual_prices_and_stops_before_ties(self):
-        # Each token costs the current KV length (5, 6, 7, 8). Ending
-        # exactly at the grant or frame deadline belongs to the public path.
-        for boundary, steps, ticks in (("arrival", 2, 11), ("frame", 2, 11),
-                                       ("pages", 2, 11), ("terminal", 4, 26)):
-            with self.subTest(boundary=boundary):
-                w, rows, req, frame = self.example()
-                if boundary == "arrival":
-                    w._grant_limit = Time.from_ticks(18)
-                if boundary == "frame":
-                    frame.until = Time.from_ticks(18)
-                if boundary == "pages":
-                    # At 7 the scheduler gets control and reports a preemption.
-                    rows.control.scheduler.preempt = 7
-                rows.reserved = NS(subsets=0, due=0,
-                    end=lambda rid, windows, stop: 7 if boundary == "pages" else stop)
-                spans = []
-                def commit(rows, count):
-                    spans.append(count)
-                    rows.control._step_index += count
-                    rows.control._computed_high_watermark["a"] += count
-                    req.num_tokens += count
-                    req.output_token_ids.extend([2] * count)
-                    req.num_computed_tokens += count
-                rows.stable = NS(prepare=lambda ids:ids, can_burst=lambda rows:True,
-                                 commit=commit, issue=lambda ids:rows.control.scheduler.schedule())
-                outcome = run_ready(w, rows, "a", req)
-                self.assertEqual(spans, [steps])
-                self.assertEqual((w.steps.count, w.loop.now_s.ticks), (steps, ticks))
-                self.assertEqual((req.num_computed_tokens, rows.control._step_index), (5+steps, 1+steps))
-                self.assertEqual(rows.control._computed_high_watermark, {"a":5+steps})
-                self.assertEqual(w._progress["a"]["generated_tokens"], 1+steps)
-                self.assertEqual((frame.operators, frame.reuses), (steps, steps))
-                self.assertEqual(w.backend.compute.table_graphs.stats["merged_decode_steps"], steps)
-                if boundary == "pages":
-                    self.assertEqual(outcome[1], 7)
-                else:
-                    self.assertIsNone(outcome)
-
-    @staticmethod
-    def example():
-        req = NS(request_id="a", num_computed_tokens=5, num_tokens=6, status=NS(name="RUNNING"),
-                 spec_token_ids=[], num_output_placeholders=0, output_token_ids=[2])
-        cached = NS(req_ids=["a"], resumed_req_ids=[])
-        decision = NS(preempted_req_ids=[], scheduled_new_reqs=[], scheduled_cached_reqs=cached,
-                      scheduled_spec_decode_tokens=[], scheduled_encoder_inputs=[],
-                      num_scheduled_tokens={"a":1}, total_num_scheduled_tokens=1)
-        def schedule():
-            if req.num_computed_tokens == scheduler.preempt:
-                return NS(scheduled_cached_reqs=cached, preempted_req_ids=["a"])
-            req.num_computed_tokens += 1
-            return decision
-        def update(native, feedback):
-            assert native is decision
-            req.num_tokens += 1
-            req.output_token_ids.append(2)
-            output = NS(request_id="a", finish_reason=None, new_token_ids=[2])
-            return {0:NS(outputs=[output])}
-        scheduler = NS(requests={"a":req}, schedule=schedule, update_from_output=update, preempt=None)
-        control = NS(scheduler=scheduler, _requests={"a":NS(input_tokens=5, output_tokens=6)},
-                     _computed_high_watermark={"a":5}, _step_index=1, _prefix_replay_active={"a":False},
-                     scheduler_config=NS(max_model_len=100))
-        rows = NS(control=control, layout="layout", pages={"a":()}, block_maps=(),
-                  runner=NS, pool="main", dummy=2)
-        frame = NS(runtime=NS(tasks={}, flows={}, active={}, isl=NS(usage={})), until=None, end=None,
-                   operators=0, reuses=0, clear_finished=lambda:None)
-        graph = NS(kernels=[1,2,3])
-        recipe = NS(remote={2:2}, count=1)
-        table = NS(local_frame=frame, layout=rows.layout, stats=Counter(),
-                   local_prices=[(id(graph),graph,((2,1),),n-2,1,0) for n in range(11)],
-                   ordered_source=lambda g:recipe, record_path=lambda *args:None,
-                   execution=NS(_phase_wall_time_s=Counter()))
-        worker = NS(backend=NS(compute=NS(table_graphs=table)), active_ticks=0,
-                    steps=NS(count=0), counts=Counter(), tokens=Counter(),
-                    loop=NS(now_s=Time(),next_at=None), _grant_limit=None,
-                    _progress={"a":{"decode_active_s":Time(), "generated_tokens":1}},
-                    _pause=lambda:False, on_native_step=None, audit_device=lambda:None)
-        return worker, rows, req, frame
-
-    def test_tie_with_arrival_or_supply_is_never_retired_early(self):
-        for fence in ("_grant_limit", "until", "end"):
-            worker, rows, req, frame = self.example()
-            setattr(worker if fence == "_grant_limit" else frame, fence, Time.from_ticks(11))
-            self.assertIsNone(run_ready(worker, rows, "a", req))
-            self.assertEqual(worker.steps.count, 1)
-            self.assertEqual(worker.loop.now_s.ticks, 5)
-            self.assertEqual(req.num_computed_tokens, 6)
-            self.assertEqual(worker.tokens["decode"], 1)
-
-    def test_arrival_boundary_issues_once_and_queues_output(self):
-        for frame_end in (11, 12):
-            worker, rows, req, frame = self.example()
-            worker._grant_limit = Time.from_ticks(11)
-            frame.until = Time.from_ticks(frame_end)
-            frame._finish = lambda duration, count: duration
-            rows.make_step = lambda native, scheduled, events: scheduled[0]
-            rows.control._pending = []
-            rows.boundary_plan = None
-            self.assertIsNone(run_ready(worker, rows, "a", req, prepare_boundary=True))
-            self.assertEqual(worker.loop.now_s.ticks, 5)
-            self.assertEqual(worker.steps.count, 1)
-            self.assertEqual(worker._progress["a"]["generated_tokens"], 2)
-            self.assertEqual(len(req.output_token_ids), 2)
-            if frame_end == 11:
-                self.assertIsNone(rows.boundary_plan)
-                self.assertEqual(rows.control._pending, [])
-                self.assertEqual(req.num_computed_tokens, 6)
-            else:
-                self.assertEqual(rows.boundary_plan.native["duration"].ticks, 6)
-                self.assertEqual(len(rows.control._pending), 1)
-                self.assertIs(rows.control._pending[0][0], rows.current)
-                self.assertEqual(req.num_computed_tokens, 7)
-                self.assertEqual(rows.current.computed_tokens, 6)
-
-    def test_retains_issued_interruption_and_final_step(self):
-        worker, rows, req, frame = self.example()
-        rows.control.scheduler.preempt = 7
-        native,n = run_ready(worker, rows, "a", req)
-        self.assertEqual(native.preempted_req_ids, ["a"])
-        self.assertEqual(n, 7)
-        self.assertEqual(worker.active_ticks, 11)
-        self.assertEqual(frame.operators, 2)
-        rows.control.scheduler.preempt = None
-        self.assertIsNone(run_ready(worker, rows, "a", req))
-        self.assertEqual(req.num_computed_tokens, 9)
-        self.assertEqual(worker._progress["a"]["generated_tokens"], 5)
-        self.assertEqual(rows.control._step_index, 5)
-        self.assertEqual(worker.loop.now_s.ticks, 26)
+        self.assertIs(RequestWorker._start_planned_step, ServingScheduler._start_planned_step)
 
 
 class MultiRowSelectorTest(TestCase):

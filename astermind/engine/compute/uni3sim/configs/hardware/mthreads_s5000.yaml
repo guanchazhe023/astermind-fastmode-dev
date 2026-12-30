@@ -1,0 +1,48 @@
+# Moore Threads MTT S5000. Per GPU, decimal bytes and FLOP/s.
+# User-supplied rated scenario, 2026-12-21. No native launch or sustained-rate claim.
+# Eight-card MTLink domain. No S6000 alias or parameters.
+# Platform reference: https://www.mthreads.com/product/S5000
+hardware_id: mthreads_s5000
+clock_domains: {}
+components:
+  - name: tensor_bf16
+    count: 1
+    type: compute
+    role: compute_tensor
+    scope: shared
+    capacity_per_second: 500000000000000
+  - name: tensor_fp8
+    count: 1
+    type: compute
+    role: compute_tensor_fp8
+    scope: shared
+    capacity_per_second: 1000000000000000
+  - name: dram
+    count: 1
+    type: memory
+    role: dram
+    scope: shared
+    capacity_per_second: 1800000000000
+    size_bytes: 80000000000
+resource_groups: []
+memory_subsystem:
+  l2_partition_count: 1
+scheduling: {}
+# One endpoint shared by all peers. 784 GB/s bidirectional / 2.
+interconnect:
+  # User-specified PCIe 5.0 x16, 2026-12-25. Also confirmed by mtt-s5000-smi.txt (Max and Current).
+  host_pcie: {generation: 5, lanes: 16}
+  scale_up_link: mtlink
+  scale_up_domain_kind: reference_system
+  scale_up_max_devices: 8
+  # The published TrainingSuite preflight supports an eight-card host and
+  # checks about 8 x 14 MTLink lanes. Larger multi-host jobs use RDMA instead
+  # of extending this local MTLink domain.
+  scale_up_architecture_max_devices: 8
+  scale_up_unidir_bw_GB_s: 392
+  parameter_source: user_supplied_2026_12_21_mthreads_s5000_mtlink_bidirectional
+features:
+  kernel_memory_model: roofline
+  kernel_dtype: bf16
+  async_output_release: self
+  parameter_source: user_supplied_2026_12_21_mthreads_s5000_per_gpu

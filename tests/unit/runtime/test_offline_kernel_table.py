@@ -31,7 +31,7 @@ def make_plan(*specs):
 
 
 class OfflineTableTests(TestCase):
-    def test_runner_distinguishes_cells_with_and_without_offline_tables(self):
+    def test_runner_rejects_old_table_overrides(self):
         from astermind.builder.config import SimulationConfig
         from scripts.run_fast_offline import describe_run
         from tests.unit.runtime.test_comm_port import scenario
@@ -40,17 +40,11 @@ class OfflineTableTests(TestCase):
         for cell in data["cells"]:
             cell.update(scheduler_adapter="vllm_0_30", hardware_id="nvidia_h200")
         config = SimulationConfig.model_validate(data)
-        self.assertEqual(describe_run(config)["fast_operator_model"], "midlayer_calibrated_operator_graph")
-        first = data["cells"][0]
-        first.update(kernel_table_file="table.json.gz", kernel_table_policy="family")
-        settings = describe_run(SimulationConfig.model_validate(data))
-        self.assertEqual(settings["fast_operator_model"], "mixed")
-        self.assertEqual(settings["kernel_table_policies"], {first["id"]: "family"})
-        for cell in data["cells"][1:]:
-            cell.update(kernel_table_file="other.json.gz")
-        settings = describe_run(SimulationConfig.model_validate(data))
-        self.assertEqual(settings["fast_operator_model"], "offline_kernel_table")
-        self.assertEqual(len(settings["kernel_table_policies"]), len(data["cells"]))
+        self.assertEqual(describe_run(config)["fast_operator_model"], "sysprism_two_step")
+        data["cells"][0].update(kernel_table_file="table.json.gz", kernel_table_policy="family")
+        for mode in ("fast_mode", "detail_mode"):
+            with self.subTest(mode=mode), self.assertRaisesRegex(ValueError, "kernel_table_file"):
+                SimulationConfig.model_validate(dict(data, compute_mode=mode))
 
     def test_opt_in_and_network_fingerprint(self):
         from astermind.builder.config import SimulationConfig
@@ -62,19 +56,11 @@ class OfflineTableTests(TestCase):
             cell.update(scheduler_adapter="vllm_0_30", hardware_id="nvidia_h200")
         first = data["cells"][0]
         first["isolated_isl_table_file"] = "isl.json.gz"
-        with self.assertRaisesRegex(ValueError, "requires kernel_table_file"):
+        with self.assertRaisesRegex(ValueError, "isolated_isl_table_file"):
             SimulationConfig.model_validate(data)
-        first["kernel_table_file"] = "local.json.gz"
-        with self.assertRaisesRegex(ValueError, "requires fast_mode"):
-            SimulationConfig.model_validate(dict(data, compute_mode="detail_mode"))
-        with self.assertRaisesRegex(ValueError, "timing shortcuts"):
-            SimulationConfig.model_validate(dict(data, fast_decode_reuse_window=2))
+        del first["isolated_isl_table_file"]
         config = SimulationConfig.model_validate(data)
-        self.assertIsNone(config.cells[1].kernel_table_file)
         base = network_contract(config, config.cells[0])
-        first["kernel_table_file"] = "another_location.json.gz"
-        copy = SimulationConfig.model_validate(data)
-        self.assertEqual(network_contract(copy, copy.cells[0]), base)
         data["physical"]["links"][-1]["bandwidth_gbps"] *= 2
         changed = SimulationConfig.model_validate(data)
         self.assertNotEqual(network_contract(changed, changed.cells[0]), base)

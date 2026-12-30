@@ -17,7 +17,7 @@ from astermind.builder.physical.loading import load_physics
 
 
 @contextmanager
-def _table_event_allocations(enabled):
+def _fast_event_allocations(enabled):
     """Amortize cyclic GC during dense native initialization or event export.
 
     Limit this to a standalone, offline interpreter using CPython defaults.
@@ -46,13 +46,8 @@ def _table_event_allocations(enabled):
 
 
 def _sysprism_fast(config, cell):
-    """Default Fast predictor. Explicit tables and legacy timing shortcuts own their plans."""
-    return (config.compute_mode == "fast_mode"
-            and not cell.kernel_table_file and cell.fast_roofline is None
-            and cell.fast_glm_dsa_score is None
-            and not (config.fast_decode_reuse_window or config.fast_decode_table
-                     or config.fast_prefill_reuse or config.fast_approximate_decode
-                     or config.fast_approximate_prefill))
+    """The explicit DSA precision proxy needs its portable device implementation."""
+    return config.compute_mode == "fast_mode" and cell.fast_glm_dsa_score is None
 
 
 class Simulation:
@@ -72,7 +67,19 @@ class Simulation:
         cell_init_workers=None,
         preinspect_model=True,
         share_cpu_imports=None,
+        glm_replay=None,
     ):
+        # Scoped to one Fast simulation. Never intercept unrelated Cells or Detail.
+        self.glm_replay = glm_replay
+        if glm_replay is not None and (
+            config.compute_mode != "fast_mode" or config.timeline_granularity != "request"
+            or config.fast_isl_scope != "cell" or cell_factory is not None
+            or any(c.model != "configs/model/glm-5.3.json" or c.hardware_id != "nvidia_h200"
+                   or c.parallel.dp != 1 or c.expert_parallel_enabled or c.parallel.sp != 1
+                   or c.deployment != "colocated" or c.fast_glm_dsa_score is not None
+                   for c in config.cells)
+        ):
+            raise ValueError("GLM replay requires Fast request scheduling on colocated GLM-5.3 H200 DP1 EP1 SP1")
         self.cells = {}
         self._inline_runtime = None
         self.network = self.host = self._physics_lifetime = None
@@ -120,16 +127,6 @@ class Simulation:
 
         report("bootstrap")
         self.config = config
-        # A bounded histogram of offline input sizes only. Never run a second
-        # scheduler or expose arrival times, outputs or future Cell decisions.
-        self._graph_prompt_hints = ()
-        if any(getattr(c, "kernel_table_file", None) and c.kernel_table_policy in ("strict", "family")
-               for c in config.cells):
-            sizes = Counter(r.input_tokens for r in config.requests)
-            hints = [q for q, _ in sizes.most_common(2)]
-            if len(hints) == 1 and sizes[hints[0]] > 1:
-                hints.append(hints[0])
-            self._graph_prompt_hints = tuple(hints)
         self.root = activate(midlayer_root)
         from astermind.engine.compute.provenance import inputs
         self.native_inputs = inputs(self.root,config.cells)
@@ -142,13 +139,6 @@ class Simulation:
         )
         report("network")
         self.host = DeviceRuntimeHost(self.topology, config, self.physical)
-        if (self._graph_prompt_hints and config.compute_mode == "fast_mode"
-                and not self.host.controller and not on_batch_complete and not network_factory
-                and not hasattr(self.host.net, "fast_device_index")
-                and not hasattr(self.host.net, "prepared_route_frames")):
-            self.host.net.prepare_static_devices()
-            if self.physical is not None:
-                self.physical._frame_sample = ()
         self.loop = self.host.timeline
         self.network = (network_factory or DeviceCommunicationRuntime)(
             self.host, self.topology
@@ -175,11 +165,9 @@ class Simulation:
                 on_batch_complete=on_batch_complete)
             for cell in config.cells
         }
-        from astermind.engine.record_store import ClockRecords, CompressedRecords
-        log_type = (ClockRecords if self._graph_prompt_hints and config.compute_mode == "fast_mode"
-                    and not self.host.controller and not on_batch_complete else CompressedRecords)
-        self.host.log = log_type()
-        self.loop.events = log_type()
+        from astermind.engine.record_store import CompressedRecords
+        self.host.log = CompressedRecords()
+        self.loop.events = CompressedRecords()
         self.cells, self.requests = {}, {r.id: r for r in config.requests}
         self._remaining_requests = len(self.requests)
         self.state = {
@@ -243,14 +231,10 @@ class Simulation:
             # Native page pools contain many long-lived Python objects.
             # Avoid scanning the growing pool after every few hundred
             # allocations. Restore the caller's policy before replay.
-            dense = (config.compute_mode == "fast_mode" and len(config.cells) > 1
-                     and self._graph_prompt_hints and startup_progress is None
-                     and network_factory is None and not self.host.controller)
-            with _table_event_allocations(dense):
-                for index, c in enumerate(config.cells, 1):
-                    report("cell", cell=c.id, index=index, total=len(config.cells))
-                    self.cells[c.id] = self._inline_runtime.create(self._native_cell, c)
-                self._inline_runtime.finish_startup()
+            for index, c in enumerate(config.cells, 1):
+                report("cell", cell=c.id, index=index, total=len(config.cells))
+                self.cells[c.id] = self._inline_runtime.create(self._native_cell, c)
+            self._inline_runtime.finish_startup()
         else:
             # Injected factories may mutate shared state during construction.
             self.cell_init_workers = 1
@@ -270,14 +254,12 @@ class Simulation:
         from astermind.engine.compute.deployment import validate_cell_deployment
 
         p = cell.parallel
-        dev = _sysprism_fast(self.config, cell)
+        dev = _sysprism_fast(self.config, cell) and self.glm_replay is None
+        method = cell.detail_prediction_method or self.config.executor_compute_mode
+        reference = self.config.compute_mode == "detail_mode" and method == "midlayer"
         # Keep Fast's auto scheduler defaults even though the adapter consumes
         # the same native Two-step inputs as the UniSim reference.
         auto = dev and cell.scheduler_adapter == "auto"
-        contract = None
-        if cell.isolated_isl_table_file:
-            from astermind.engine.comm.isolated_table import network_contract
-            contract = network_contract(self.config, cell)
         config = MidlayerCellConfig(
             self.root, model_file=cell.model, hardware_file=cell.hardware,
             hardware_id=cell.hardware_id, max_model_len=cell.max_model_len,
@@ -294,16 +276,10 @@ class Simulation:
             tensor_parallel_size=p.tp, pipeline_parallel_size=p.pp,
             data_parallel_size=p.dp, sequence_parallel_size=p.sp,
             deployment=cell.deployment, execution_mode=cell.execution_mode,
-            sysprism_detail=dev,
-            compute_mode=("midlayer" if dev or cell.kernel_table_file else
-                          cell.detail_prediction_method or self.config.executor_compute_mode),
-            kernelplan_templates=bool(cell.kernel_table_file) or self.config.compute_mode in (
-                "kernelplan_mode", "kernel_lut_mode"),
-            kernel_table_file=cell.kernel_table_file, kernel_table_policy=cell.kernel_table_policy,
-            graph_prompt_hints=self._graph_prompt_hints if cell.kernel_table_file else (),
-            isolated_isl_table_file=cell.isolated_isl_table_file, isolated_isl_contract=contract,
-            kernel_lut=self.config.compute_mode == "kernel_lut_mode",
-            fast_glm_dsa_score=cell.fast_glm_dsa_score, fast_roofline=cell.fast_roofline,
+            sysprism_detail=dev, dev_reference=reference,
+            glm_replay=self.glm_replay is not None,
+            compute_mode=("midlayer" if dev else method),
+            fast_glm_dsa_score=cell.fast_glm_dsa_score,
             fast_kv_pool_blocks=(cell.fast_kv_pool_blocks
                                  if self.config.executor_compute_mode == "fast_mode" else None),
             fast_link_contention=cell.fast_link_contention)
@@ -735,39 +711,16 @@ class Simulation:
             elif self.config.compute_placement == "cell":
                 raise ValueError("Cell compute requires a colocated native scheduler")
 
-    def _fast_measurement(self):
-        if self.config.compute_mode != "fast_mode":
-            return {}
+    def _compute_backends(self):
+        fast = self.config.compute_mode == "fast_mode"
+        attribute = "sysprism_detail" if fast else "dev_reference"
         backends = {}
         for key, cell in self.cells.items():
-            bridge = getattr(getattr(cell, "execution", None), "sysprism_detail", None)
+            bridge = getattr(getattr(cell, "execution", None), attribute, None)
             if bridge is not None:
                 backends[key] = dict(bridge.stats, reasons=dict(bridge.stats["reasons"]))
-        return {"fast_backends": backends} if backends else {}
-
-    def _table_measurement(self):
-        configured = [c for c in self.config.cells if getattr(c, "kernel_table_file", None)]
-        if not configured:
-            return {}
-        tables = {}
-        for cell in configured:
-            runtime = self.cells[cell.id]
-            # Request workers already send deltas in request_execution. Never
-            # report the unused parent copy as a zero-hit worker.
-            entry = {"policy": cell.kernel_table_policy}
-            entry["isl"] = "isolated" if cell.isolated_isl_table_file else "live"
-            if getattr(runtime, "cell_worker", None) is None:
-                entry["counts"] = dict(runtime.execution.kernelplan_templates.stats)
-            elif self.request_driver is not None:
-                entry["counts_source"] = "request_execution"
-            else:
-                entry["counts"] = dict((runtime.worker_stats or {}).get("offline_table", {}))
-                if cell.isolated_isl_table_file:
-                    # The batch worker produces the DAG. This process releases its transfers.
-                    entry["counts"].update({key: value for key, value in
-                        runtime.execution.kernelplan_templates.stats.items() if key.startswith("isolated_isl_")})
-            tables[cell.id] = entry
-        return {"kernel_tables": tables}
+        key = "fast_backends" if fast else "detail_backends"
+        return {key: backends} if backends else {}
 
     def run(self, *, drain=False):
         """Drain a finite Fast workload, keeping the topology end as a hard safety limit."""
@@ -799,10 +752,8 @@ class Simulation:
         if drain and self.config.compute_mode != "fast_mode":
             raise ValueError("drain requires a Fast workload")
         self._bind_cell_compute(paths)
-        if ((paths or self._graph_prompt_hints) and self.config.compute_mode == "fast_mode"
+        if (paths and self.config.compute_mode == "fast_mode"
                 and not self.host._integer_keys and not self.host.controller and not self.host.now):
-            # The heap's (time, priority, sequence) order is unchanged. Batch
-            # replay with a strict table also schedules every public ISL event.
             self.host.use_integer_keys()
         if paths:
             self.request_driver = RequestDriver(self)
@@ -827,20 +778,8 @@ class Simulation:
                     f"orbit:{at}",
                     lambda positions=positions: self.positions.update(positions),
                 )
-        public_table = (self._graph_prompt_hints and not paths and not self.host.controller
-                        and self.config.compute_mode == "fast_mode"
-                        and not any(getattr(e, "_on_batch_complete", None) for e in self.executors.values()))
-        # RequestDriver prepares the live route cache for Fast requests.
-        sysprism_requests = bool(paths) and self.request_driver.sysprism_requests
-        if public_table:
-            from .comm.event_runtime import RuntimeCommunication
-            # Share only fixed routes, transfer descriptors and path budgets
-            # within a physical frame. Keep both bandwidth domains and all
-            # events, including retries and equal-time arrivals.
-            for comm in (self.network.communication_policy, *self.host.inference_networks.values()):
-                if type(comm) is RuntimeCommunication and comm.fast_frame is None:
-                    comm.prepare_fast_frames(public_events=True)
-        with _table_event_allocations(public_table or sysprism_requests):
+        # RequestDriver prepares live route caches for Fast request timelines.
+        with _fast_event_allocations(bool(paths) and self.request_driver.sysprism_requests):
             if drain or (horizon_ns is None and not self.config.migrations):
                 self.host.run(stop_when=lambda: self._remaining_requests == 0 and not self.migrations._cleanup)
             else:
@@ -893,11 +832,10 @@ class Simulation:
             "environment": self.topology.environment_report,
             "final_positions_itrs_km": self.positions,
             "measurement": {
-                **self._fast_measurement(),
-                **self._table_measurement(),
+                **self._compute_backends(),
                 "timeline_granularity": "request" if self.request_driver else "batch",
                 "isl_scope": "cell" if self.host.cell_isl else "global",
-                "compute_mode": self.config.compute_mode if self.config.compute_mode in ("fast_mode", "kernelplan_mode", "kernel_lut_mode") else "detail_mode",
+                "compute_mode": self.config.compute_mode,
                 "output_delivery": "on_completion" if self.request_driver and self.request_driver.deliver_on_completion else self.config.output_delivery,
                 "request_execution": dict(self.request_driver.counts) if self.request_driver else None,
                 "runtime_startup_wall_s": self.startup_wall_s,
@@ -912,7 +850,7 @@ class Simulation:
             "provenance": {
                 "midlayer_root": str(self.root),
                 "communication": "runtime_comm",
-                "compute_mode": self.config.compute_mode if self.config.compute_mode in ("fast_mode", "kernelplan_mode", "kernel_lut_mode") else "detail_mode",
+                "compute_mode": self.config.compute_mode,
                 "requested_compute_mode": self.config.compute_mode,
                 "compute_modes": {c.id: ("midlayer" if self.config.compute_mode == "fast_mode" else
                                          c.detail_prediction_method or self.config.executor_compute_mode)

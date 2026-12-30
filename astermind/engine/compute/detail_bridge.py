@@ -1,33 +1,30 @@
-"""Use the pinned SysPrism forward in Fast, retaining AsterMind's scheduler and ISL clock."""
+"""Adapt the shared Uni3Sim backend to AsterMind."""
 from dataclasses import fields, is_dataclass, replace
 from enum import Enum
 from importlib import import_module
 from pathlib import Path
 
 from .cell_compute import TimedCall, TimedPlan, timeline_intervals
-from .sysprism import COMMIT
+from . import uni3sim
 
 
-_ROOT = Path(__file__).parent / "sysprism"
-
-
-def _unsupported_reason(exc):
+def _unsupported_reason(exc, root):
     if isinstance(exc, FileNotFoundError):
         # Missing optional evidence must not turn into a fabricated prediction.
-        if not exc.filename or not Path(exc.filename).resolve().is_relative_to(_ROOT.resolve()):
+        if not exc.filename or not Path(exc.filename).resolve().is_relative_to(root.resolve()):
             raise exc
         return "missing dev reference " + Path(exc.filename).name
     return (getattr(exc, "condition", None) or str(exc) or type(exc).__name__)[:360]
 
 
-def _port(value):
+def _port(value, package):
     """Reconstruct typed scheduler inputs in the isolated dev namespace."""
     if isinstance(value, tuple):
-        return tuple(map(_port, value))
+        return tuple(_port(item, package) for item in value)
     cls = type(value)
     if not cls.__module__.startswith("src."):
         return value
-    destination = __package__ + ".sysprism." + cls.__module__
+    destination = package + "." + cls.__module__
     try:
         module = import_module(destination)
     except ModuleNotFoundError as exc:
@@ -41,7 +38,7 @@ def _port(value):
         return target(value.value)
     if not is_dataclass(value):
         raise NotImplementedError(f"unsupported scheduler input {cls.__name__}")
-    attrs = {f.name: _port(getattr(value, f.name)) for f in fields(value) if f.init}
+    attrs = {f.name: _port(getattr(value, f.name), package) for f in fields(value) if f.init}
     if cls.__name__ == "GraphExecutionConfig":
         attrs["piecewise_eager_operator_types"] = attrs.pop("piecewise_eager_workload_kinds")
     if attrs.get("backend") == "analytical_roofline_v1":
@@ -62,9 +59,7 @@ def _timed_plan(result, owners, schedule, ctx, request_bridge=None):
         from .detail_schedule import request_plan
         return request_plan(result, owners, request_bridge, _transfer)
     from src.kernel.kernel_spec import KernelKind
-    from .sysprism.src.serving.kernel_lowering.execution_timeline import (
-        _logical_schedule, _plan_schedule_inputs, call_reserved_resource_ids,
-    )
+    timeline = import_module(".src.serving.kernel_lowering.execution_timeline", uni3sim.__name__)
     plan = result.physical_kernel_plan
     calls = {}
     external = False
@@ -82,8 +77,8 @@ def _timed_plan(result, owners, schedule, ctx, request_bridge=None):
                 duration = None
                 external = True
         calls[call.call_id] = TimedCall(call.call_id, call.pool_name, call.rank, kind,
-            call_reserved_resource_ids(call), duration, spec.hardware_id, transfer)
-    logical = tuple(_logical_schedule(plan, *_plan_schedule_inputs(plan)))
+            timeline.call_reserved_resource_ids(call), duration, spec.hardware_id, transfer)
+    logical = tuple(timeline._logical_schedule(plan, *timeline._plan_schedule_inputs(plan)))
     if len(logical) != plan.logical_call_count:
         raise RuntimeError("incomplete SysPrism execution graph")
     native = {} if external else timeline_intervals(plan, result.execution_timeline)
@@ -98,7 +93,7 @@ def _timed_plan(result, owners, schedule, ctx, request_bridge=None):
         routed = direct_ep_matrices(
             {call.call_id:call for call in plan.calls}, ctx, schedule.pool_name, schedule.step_id,
             replica_tokens=replicas, source_nodes={n.node_id:n for n in result.workload.nodes})
-    return TimedPlan(calls, logical, {"sysprism_commit": COMMIT}, native, routed)
+    return TimedPlan(calls, logical, {"sysprism_commit": uni3sim.COMMIT}, native, routed)
 
 
 class DetailBridge:
@@ -111,45 +106,63 @@ class DetailBridge:
         self.context = None
         self.disabled = None
         self.request_layout = None
-        self.stats = dict(commit=COMMIT, sysprism_batches=0, legacy_batches=0, reasons={})
+        self.reference = config.dev_reference
+        self.backend = uni3sim
+        self.root = Path(self.backend.__file__).parent
+        self.stats = dict(commit=self.backend.COMMIT, sysprism_batches=0, legacy_batches=0,
+                          detail_gather_predictions=0, reasons={})
+
+    def _module(self, path):
+        return import_module(".src." + path, self.backend.__name__)
+
+    def _port(self, value):
+        return _port(value, self.backend.__name__)
+
+    def _detail_gather(self, spec, hardware_by_id):
+        # Plain materialized Gather has the same shape and attributes in both
+        # namespaces. Use the original UniSim device profile and formula.
+        from src.kernel.predictors.vector import VectorPredictor
+        KernelCost = self._module("kernel.kernel_spec").KernelCost
+
+        cost = VectorPredictor().analytical_without_launch(spec, hardware_by_id[spec.hardware_id])
+        self.stats["detail_gather_predictions"] += 1
+        return KernelCost(cost.t_total_s, cost.t_per_group, cost.t_launch_s,
+                          cost.bottleneck_group, cost.t_per_resource)
 
     def _create(self, old):
-        from .sysprism.src.kernel.hardware_spec import HWSpec
-        from .sysprism.src.serving.deployment.deployment_plan import build_deployment_plan
-        from .sysprism.src.serving.execution import ServingExecutionContext
-        from .sysprism.src.serving.workload.model_config import (
-            is_validated_qwen3_moe_ep2_model_scope, load_model_config,
-        )
-        from .sysprism.src.serving.workload.runtime_inputs import supports_cuda_norm_declaration
+        HWSpec = self._module("kernel.hardware_spec").HWSpec
+        ServingExecutionContext = self._module("serving.execution").ServingExecutionContext
+        models = self._module("serving.workload.model_config")
+        inputs = self._module("serving.workload.runtime_inputs")
         cfg = self.config
         if cfg.host_launch_profile_file:
             raise NotImplementedError("AsterMind host launch profile")
-        model_path = _ROOT / cfg.model_file
-        hw_path = _ROOT / cfg.hardware_file
-        if (not model_path.resolve().is_relative_to(_ROOT.resolve())
-                or not hw_path.resolve().is_relative_to(_ROOT.resolve())
+        model_path = self.root / cfg.model_file
+        hw_path = self.root / cfg.hardware_file
+        if (not model_path.resolve().is_relative_to(self.root.resolve())
+                or not hw_path.resolve().is_relative_to(self.root.resolve())
                 or not model_path.is_file() or not hw_path.is_file()):
             raise NotImplementedError("AsterMind-only hardware or model")
-        model = load_model_config(model_path)
+        model = models.load_model_config(model_path)
         if model.config_sha256 != old.model.config_sha256:
             raise NotImplementedError("custom model definition")
-        build = build_deployment_plan
         if cfg.deployment == "pd_disagg":
-            from .sysprism.src.serving.deployment.pd_disagg import build_pd_disagg_plan
-            build = build_pd_disagg_plan
-        deployment = build(_port(self.deployment), num_layers=model.num_hidden_layers,
+            build = self._module("serving.deployment.pd_disagg").build_pd_disagg_plan
+        else:
+            build = self._module("serving.deployment.deployment_plan").build_deployment_plan
+        deployment = build(self._port(self.deployment), num_layers=model.num_hidden_layers,
                            num_experts=model.num_experts, **self.options)
         roofline = cfg.compute_mode == "roofline"
         hw = HWSpec.specification_roofline(hw_path) if roofline else HWSpec(hw_path)
         if hw.hardware_id != cfg.hardware_id:
             raise NotImplementedError("different hardware identity")
-        runtime = _port(old.runtime_inputs)
+        runtime = self._port(old.runtime_inputs)
         # Explicit declarations from dev's BF16 eager operator contract.
         if (model.attention_layout == "standard_gqa" and model.compute_dtype == "bf16"
                 and runtime.model_execution_version == "vllm_0_30_0"
                 and runtime.symbolic_forward_source in (None, "cuda_eager_inplace")
                 and HWSpec.source_contract_supported("h200_partial_source_programs", cfg.hardware_id)):
-            expert_reference = (is_validated_qwen3_moe_ep2_model_scope(model)
+            expert_reference = (models.is_validated_qwen3_moe_ep2_model_scope(model)
                                 and model.weight_dtype == "bf16"
                                 and hw.supports_source_contract("bf16_fp8_expert_source_launch_binding")
                                 and all(p.parallel_plan.config.expert_parallel_size == 2
@@ -157,7 +170,7 @@ class DetailBridge:
             runtime = replace(runtime, symbolic_forward_source="cuda_eager_inplace",
                               norm_source_batch_invariant=False, bf16_gemm_model="tiled_reference",
                               bf16_expert_model="triton_reference" if expert_reference else None)
-        if supports_cuda_norm_declaration(runtime.model_execution_version, runtime.symbolic_forward_source,
+        if inputs.supports_cuda_norm_declaration(runtime.model_execution_version, runtime.symbolic_forward_source,
                                           runtime.attention_kv_layout, has_draft=False):
             runtime = runtime._with_cuda_norm(model, {cfg.hardware_id})
         return ServingExecutionContext(model, deployment, {cfg.hardware_id:hw}, "heuristic",
@@ -177,34 +190,41 @@ class DetailBridge:
             try:
                 self.context = self._create(old)
             except (NotImplementedError, ValueError, FileNotFoundError) as exc:
-                self.disabled = _unsupported_reason(exc)
+                self.disabled = _unsupported_reason(exc, self.root)
                 return self._legacy(self.disabled)
         ctx = self.context
         try:
-            schedule = _port(step.schedule)
+            schedule = self._port(step.schedule)
         except (NotImplementedError, ValueError) as exc:
-            return self._legacy(_unsupported_reason(exc))
+            return self._legacy(_unsupported_reason(exc, self.root))
         pool = schedule.pool_name
+        unbound_gather_cost = self._module("kernel.kernel_base").unbound_gather_cost
         original = ctx._runtime_by_pool[pool]
         ids = step.embedding_token_ids
         if ids is None and ctx.model.attention_layout != "standard_gqa":
             from src.serving.backend.vllm import VLLMSchedulerConfig
             ids = (VLLMSchedulerConfig.dummy_token_id,) * schedule.token_count
+        # Scope both switches to the current batch, including unsupported-input exits.
+        fast_pp = self._module("serving._reuse")._FAST_GLM_PP
+        reuse_token = fast_pp.set(not self.reference)
+        token = unbound_gather_cost.set(lambda spec: self._detail_gather(spec, old.hardware_by_id))
         try:
             if ctx.model.model_type == "deepseek_v4":
                 ctx._runtime_by_pool[pool] = replace(original, v4_source_prompt_lengths=lengths)
             elif ctx.model.model_type in ("glm_moe_dsa", "kimi_k2"):
                 prompts = dict(zip((r.request_id for r in schedule.requests), lengths, strict=True))
                 ctx._runtime_by_pool[pool] = replace(original, symbolic_source_prompt_lengths_by_request=prompts)
-            result = ctx.execute_step(schedule, kv_cache_events=_port(step.kv_cache_events),
-                                      embedding_token_ids=ids, model_source_inputs=_port(step.model_source_inputs))
-            compact = (request_only and self.config.data_parallel_size == 1
+            result = ctx.execute_step(schedule, kv_cache_events=self._port(step.kv_cache_events),
+                                      embedding_token_ids=ids, model_source_inputs=self._port(step.model_source_inputs))
+            compact = (not self.reference and request_only and self.config.data_parallel_size == 1
                        and self.config.deployment == "colocated" and self.config.compute_mode == "midlayer")
             timed = _timed_plan(result, owners, schedule, ctx, self if compact else None)
         except (NotImplementedError, ValueError, FileNotFoundError) as exc:
             self.context = None
-            return self._legacy(_unsupported_reason(exc))
+            return self._legacy(_unsupported_reason(exc, self.root))
         finally:
+            unbound_gather_cost.reset(token)
+            fast_pp.reset(reuse_token)
             ctx._runtime_by_pool[pool] = original
         self.stats["sysprism_batches"] += 1
         return timed

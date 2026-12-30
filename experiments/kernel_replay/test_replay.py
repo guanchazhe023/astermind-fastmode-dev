@@ -18,6 +18,20 @@ from .residency import Frontier
 from .wire import Wire, makespan
 
 
+class ExpertScopeTests(unittest.TestCase):
+    def test_default_scope_and_explicit_stage_control(self):
+        from .run import resolve_expert_scope
+
+        self.assertEqual(resolve_expert_scope("ordered"), "batch")
+        self.assertEqual(resolve_expert_scope("ordered", "stage"), "stage")
+        self.assertEqual(resolve_expert_scope("ordered", independent_moe=True), "batch")
+        self.assertEqual(resolve_expert_scope("full"), "stage")
+        with self.assertRaises(ValueError):
+            resolve_expert_scope("full", "batch")
+        with self.assertRaises(ValueError):
+            resolve_expert_scope("ordered", "stage", independent_moe=True)
+
+
 def lane(start=0, link="shared", tail=0):
     return {"startup": start, "tail": tail, "demand": {link: 1}}
 

@@ -28,11 +28,23 @@ class ModeDispatchTests(TestCase):
                 self.assertEqual(counts["batches"], 3)
                 self.assertGreater(counts["isl_operations"], 0)
                 if mode == "fast_mode":
+                    self.assertNotIn("detail_backends", report)
                     stats = report["fast_backends"]["cellA"]
+                    self.assertEqual(stats["commit"], "5a4509d4a615e45bf2a30e1884607a5614ed8cd3")
                     self.assertEqual(stats["sysprism_batches"], 3)
                     self.assertEqual(stats["legacy_batches"], 0)
                     self.assertEqual(counts["fast"], 3)
                 else:
                     self.assertFalse(hasattr(sim.cells["cellA"].execution, "sysprism_detail"))
                     self.assertNotIn("fast_backends", report)
+                    stats = report["detail_backends"]["cellA"]
+                    self.assertEqual(stats["commit"], "5a4509d4a615e45bf2a30e1884607a5614ed8cd3")
+                    self.assertEqual(stats["legacy_batches"], 0, stats)
+                    self.assertEqual(stats["sysprism_batches"], 3)
+                    bridge = sim.cells["cellA"].execution.dev_reference
+                    self.assertIsNone(bridge.request_layout)
+                    reuse = bridge.context.cache_stats()["step_reuse"]
+                    for stage in ("step_operator_graph", "physical_kernel_plan", "timeline"):
+                        self.assertNotIn("test_bypass", reuse[stage]["rebuild_reasons"])
+                        self.assertEqual(reuse[stage]["reuses"] + reuse[stage]["rebuilds"], 3)
                     self.assertEqual(counts["detail"], 3)

@@ -17,7 +17,6 @@ from src.serving.parallelism.parallel_config import ParallelConfig
 from src.serving.parallelism.pp import pipeline_layer_ranges_for_model
 from src.serving.backend.vllm import BackendConfig, VLLMSchedulerConfig
 from src.serving.simulation import validate_workload_emission_parallelism
-from astermind.builder.config.deployment import FastRoofline
 from astermind.common.hardware_capabilities import PORTABLE_BATCH_HARDWARE
 from src.serving.workload.model_config import load_model_config
 from src.serving.workload.runtime_inputs import ExpertRoutingInput, RuntimeInputs
@@ -36,7 +35,7 @@ _HAS_PLAN_BUILDER = hasattr(ServingExecutionContext, "prepare_step")
 
 def prepare_scheduled_step(execution, step, source_prompt_lengths, *, table_source=False, owners=None, request_only=False):
     """Adapt the Scheduler batch to the dev plan builder."""
-    detail = getattr(execution, "sysprism_detail", None)
+    detail = getattr(execution, "dev_reference", None) or getattr(execution, "sysprism_detail", None)
     if detail is not None and owners is not None and not table_source:
         timed = detail.predict(execution, step, source_prompt_lengths, owners, request_only=request_only)
         if timed is not None:
@@ -142,7 +141,6 @@ class MidlayerCellConfig:
     enable_chunked_prefill: bool | None = None
     long_prefill_token_threshold: int = 0
     fast_glm_dsa_score: Literal["bf16_timing_proxy"] | None = None
-    fast_roofline: FastRoofline | None = None
     fast_kv_pool_blocks: int | None = None
     fast_link_contention: bool = False
     kernelplan_templates: bool = False
@@ -155,6 +153,9 @@ class MidlayerCellConfig:
     # Internal dev predictor switch. Public Fast selects this on a native
     # midlayer configuration. Public Detail always leaves it off.
     sysprism_detail: bool = False
+    # Full Uni3Sim reference, distinct from the compact SysPrism Fast adapter.
+    dev_reference: bool = False
+    glm_replay: bool = False
 
 
 def _runtime_inputs(config, model, *, portable_fp8=False, fast_mode=False):
@@ -418,7 +419,7 @@ def create_midlayer_runtime(config: MidlayerCellConfig, *, with_scheduler: bool 
         # Older explicit snapshots provide eager Host intervals with the device timeline.
         materialize_timeline_details=host_profiles is not None,
     )
-    if fast_mode:
+    if fast_mode and not config.glm_replay:
         from .fast_mode.plans import FastPlans
         from .fast_mode.lowering import SlotLoweringMemo
         from .fast_mode.programs import OperatorPrograms
@@ -441,10 +442,16 @@ def create_midlayer_runtime(config: MidlayerCellConfig, *, with_scheduler: bool 
         validate_workload_emission_parallelism(deployment, model, allow_single_pool_tp2=True,
             allow_single_pool_ep2=True, allow_single_pool_tp1_pp=True, allow_single_pool_tp2_pp2=True,
             runtime_inputs=execution.runtime_inputs)
-    if (config.sysprism_detail and not fast_mode and not config.kernelplan_templates
+    if config.dev_reference and (config.sysprism_detail or config.glm_replay or config.compute_mode != "midlayer"):
+        raise ValueError("Uni3Sim reference requires the native Two-step mode")
+    if ((config.sysprism_detail or config.dev_reference) and not fast_mode and not config.kernelplan_templates
             and not config.kernel_lut and not config.kernel_table_file):
         from .detail_bridge import DetailBridge
-        execution.sysprism_detail = DetailBridge(config, deployment_config, plan_options)
+        bridge = DetailBridge(config, deployment_config, plan_options)
+        if config.dev_reference:
+            execution.dev_reference = bridge
+        else:
+            execution.sysprism_detail = bridge
     if not with_scheduler:
         return {}, execution, storage_enabled
 

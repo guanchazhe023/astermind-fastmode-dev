@@ -224,7 +224,7 @@ def validate_fast_layout(deployment, root):
         hardware_id=deployment.hardware_id, scheduler_adapter="vllm_0_30", compute_mode="fast_mode",
         tensor_parallel_size=deployment.tp, pipeline_parallel_size=deployment.pp, data_parallel_size=deployment.dp,
         enable_expert_parallel=deployment.expert_parallel, expert_routing_seed=deployment.expert_routing_seed,
-        fast_glm_dsa_score=deployment.fast_glm_dsa_score, fast_roofline=deployment.fast_roofline,
+        fast_glm_dsa_score=deployment.fast_glm_dsa_score,
         max_model_len=deployment.max_model_len, max_batched_tokens=deployment.max_batched_tokens,
         max_requests=deployment.max_requests, kv_block_size_tokens=fast_kv_block_size(deployment),
         enable_prefix_caching=deployment.prefix_caching,

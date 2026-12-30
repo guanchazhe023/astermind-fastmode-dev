@@ -161,16 +161,16 @@ class PrebuildTests(TestCase):
 
     def test_offline_gc_is_scoped(self):
         import gc
-        from astermind.engine.simulation import _table_event_allocations
+        from astermind.engine.simulation import _fast_event_allocations
         saved = gc.get_threshold()
         try:
             gc.set_threshold(700, 10, 10)
             with self.assertRaises(ZeroDivisionError):
-                with _table_event_allocations(True):
+                with _fast_event_allocations(True):
                     raise ZeroDivisionError
             self.assertEqual(gc.get_threshold(), (700, 10, 10))
             gc.set_threshold(2500, 11, 9)
-            with _table_event_allocations(True):
+            with _fast_event_allocations(True):
                 self.assertEqual(gc.get_threshold(), (2500, 11, 9))
         finally:
             gc.set_threshold(*saved)
