@@ -351,8 +351,6 @@ class RequestDriver:
                            max_model_len=cell.max_model_len, stream_outputs=not self.deliver_on_completion)
             if getattr(self, "group_outputs", False):
                 options["group_outputs"] = True
-            if getattr(self.sim, "glm_replay", None) is not None:
-                options["glm_replay"] = self.sim.glm_replay
             inputs = self.arrivals.pop(key, ())
             replies = self.replies.pop(key, ())
             if getattr(self, "cell_frames", None) is not None:

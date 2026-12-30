@@ -19,7 +19,7 @@ AsterMind is an extensible system-level simulator for space computing. It evalua
 
 Developers can configure workloads and constellation scenarios to compare link establishment, routing, scheduling, and model deployment strategies under orbital operating constraints. This supports end-to-end performance evaluation and helps identify what limits serving performance.
 
-Both modes use [Uni³Sim dev 5a4509d4 Two-step](doc/sysprism-detail.md) with native per-Cell structure reuse. Use `detail_mode` for reference execution and `fast_mode` for [extended GLM pipeline reuse, compact execution and network caching](doc/detail-acceleration.md#sysprism-fast). Check `measurement.detail_backends` or `measurement.fast_backends` for each Cell’s source commit, batch counts and fallback reasons. The [GLM-5.3 replay](experiments/kernel_replay/README.md) explicitly enables three layer templates and incremental Decode pricing in Fast, with one shared expert-load sample per batch by default. Use `--expert-scope stage` for independent PP samples. The [offline runner](scripts/run_fast_offline.py) uses the same two-mode configuration schema.
+Both modes use [Uni³Sim dev 5a4509d4 Two-step](doc/sysprism-detail.md) with per-Cell structure reuse. Use `detail_mode` for reference execution. In `fast_mode`, eligible GLM-5.3 H200 Cells [automatically reprice stable Decode batches](doc/detail-acceleration.md#fast-的复用范围) in-process, with a shared expert sample across pipeline stages. Prefill and Mixed retain the standard prediction path. Check `measurement.fast_backends` for each Cell's `glm_decode` hit and sampler counters. The [offline runner](scripts/run_fast_offline.py) uses the same two-mode configuration schema.
 
 <p align="center">
   <picture>

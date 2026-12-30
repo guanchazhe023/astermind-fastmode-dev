@@ -106,6 +106,7 @@ class DetailBridge:
         self.context = None
         self.disabled = None
         self.request_layout = None
+        self.decode_plan = None
         self.reference = config.dev_reference
         self.backend = uni3sim
         self.root = Path(self.backend.__file__).parent
@@ -204,6 +205,27 @@ class DetailBridge:
         if ids is None and ctx.model.attention_layout != "standard_gqa":
             from src.serving.backend.vllm import VLLMSchedulerConfig
             ids = (VLLMSchedulerConfig.dummy_token_id,) * schedule.token_count
+        compact = (not self.reference and request_only and self.config.data_parallel_size == 1
+                   and self.config.deployment == "colocated" and self.config.compute_mode == "midlayer")
+        decode_key = None
+        if compact and ctx.model.model_type == "glm_moe_dsa":
+            from .glm_decode import DecodePlan, eligible
+            if eligible(ctx, self.config, schedule, step):
+                stats = self.stats.setdefault("glm_decode", dict(
+                    builds=0, hits=0, native_routes=0, python_routes=0, fallbacks=0))
+                decode_key = (pool, len(schedule.requests), tuple(owners.items()))
+                if self.decode_plan and self.decode_plan[0] == decode_key:
+                    try:
+                        timed = self.decode_plan[1].predict(ctx, schedule)
+                    except (KeyError, ValueError, NotImplementedError) as exc:
+                        stats["fallbacks"] += 1
+                        stats["reason"] = str(exc)[:160]
+                        self.decode_plan = None
+                        decode_key = None
+                    else:
+                        stats["hits"] += 1
+                        self.stats["sysprism_batches"] += 1
+                        return timed
         # Scope both switches to the current batch, including unsupported-input exits.
         fast_pp = self._module("serving._reuse")._FAST_GLM_PP
         reuse_token = fast_pp.set(not self.reference)
@@ -216,11 +238,18 @@ class DetailBridge:
                 ctx._runtime_by_pool[pool] = replace(original, symbolic_source_prompt_lengths_by_request=prompts)
             result = ctx.execute_step(schedule, kv_cache_events=self._port(step.kv_cache_events),
                                       embedding_token_ids=ids, model_source_inputs=self._port(step.model_source_inputs))
-            compact = (not self.reference and request_only and self.config.data_parallel_size == 1
-                       and self.config.deployment == "colocated" and self.config.compute_mode == "midlayer")
             timed = _timed_plan(result, owners, schedule, ctx, self if compact else None)
+            self.decode_plan = None
+            if decode_key is not None:
+                try:
+                    self.decode_plan = decode_key, DecodePlan(ctx, self.config, schedule, result, timed, stats)
+                    stats["builds"] += 1
+                except (KeyError, ValueError, NotImplementedError) as exc:
+                    stats["fallbacks"] += 1
+                    stats["reason"] = str(exc)[:160]
         except (NotImplementedError, ValueError, FileNotFoundError) as exc:
             self.context = None
+            self.decode_plan = None
             return self._legacy(_unsupported_reason(exc, self.root))
         finally:
             unbound_gather_cost.reset(token)
