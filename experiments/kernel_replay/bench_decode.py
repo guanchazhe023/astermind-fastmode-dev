@@ -25,7 +25,7 @@ def probe(p, width, n):
         if not draws:
             break
         buf = draws.sample(step)
-        for j, (call, mult, flag) in enumerate(r.moe):
+        for j, (call, mult, flag) in enumerate(r.moe[: draws.n]):
             gid = ri._shared_routing_group_id(
                 step_id=f"prefill-0:vllm:{step}",
                 layer_index=3,
@@ -99,7 +99,7 @@ def main():
     split_network()
     install()
     with a.metadata_collection_scope():
-        p = Projection(Layout(8, args.pp, block_count=109941 if args.pp == 2 else 286195))
+        p = Projection(Layout(8, args.pp, block_count=109941 if args.pp == 2 else 286195), batch_experts=True)
         meta = load(args.catalog, p)
         if args.experts:
             from expert_profiles import load as restore

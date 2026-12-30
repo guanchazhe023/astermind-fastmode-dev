@@ -85,8 +85,8 @@ class Client:
         if self.lean:
             return [
                 {"device_ps": ps, "inside": dt, "kind": "build" if built else "update",
-                 "attn_path": path, "attn": attn, "moe": moe}
-                for ps, dt, built, path, attn, moe in value
+                 "attn_path": path, "attn": attn, "moe": moe, "moe_path": source, "route": route}
+                for ps, dt, built, path, attn, moe, source, route in value
             ]
         return value
 
@@ -174,6 +174,7 @@ class Replay:
         if lifetime:
             lifetime.callback(self.release)
         self.completed = 0
+        self.first_completion = None
         self.digest = sha256() if cfg["no_trace"] else None
         self.totals = Counter()
         self.counts = Counter()
@@ -251,6 +252,8 @@ class Replay:
         feedback = clock()
         result = self.raw_finish(step, end)
         stopped = clock()
+        if self.first_completion is None:
+            self.first_completion = stopped
         self.current.update(
             dag=feedback - self.issued,
             finish=stopped - feedback,
@@ -274,6 +277,7 @@ class Replay:
                 json.dumps(
                     {
                         "steps": self.i,
+                        "after_first_s": stopped - self.first_completion,
                         "price_digest": self.digest.hexdigest() if self.digest else None,
                         "totals": self.totals,
                         "counts": self.counts,
@@ -319,6 +323,9 @@ class Replay:
         self.counts["path_" + path] += 1
         self.totals["path_" + path] += m["inside"]
         if path in ("decode_formula", "decode_native", "decode_table"):
+            if m.get("moe_path"):
+                self.counts["moe_" + m["moe_path"]] += 1
+            self.totals["decode_routing"] += m.get("route", 0)
             self.totals["decode_attention"] += m.get("attn", 0)
             self.totals["decode_moe"] += m.get("moe", 0)
         if path.startswith("shape") or path.startswith("chunk"):

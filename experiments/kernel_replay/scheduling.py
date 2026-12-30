@@ -3,6 +3,7 @@
 None of the table pricing, decode graph lookups or whole-batch caches is used.
 """
 
+import os
 from collections import Counter
 from types import SimpleNamespace
 
@@ -127,8 +128,8 @@ class StorageScheduling:
     """Length-only storage mode. Treat page allocation AND publication as fences.
 
     No attempt is made to project a prefix hit. The native control plane
-    still publishes the real request hashes, checks output tokens and
-    updates session residency through its normal complete_step method.
+    still owns page changes and terminal steps. For a strictly interior
+    grant, update the real token lists and the session frontier once.
     """
 
     def __init__(self, replay, mode):
@@ -179,6 +180,7 @@ class StorageScheduling:
         ):
             self.stats["unsupported_storage_control"] += 1
             return
+        self.bulk = os.getenv("SYSPRISM_DISABLE_BULK") != "1"
         self.group = groups[0]
         self.prefix = c.config.pool_name + ":"
         self.width = self.group.block_size
@@ -237,6 +239,7 @@ class StorageScheduling:
                 or h < req.input_tokens
                 or c.highwater[rid] != h
                 or len(blocks) != page + 1
+                or blocks[-1].ref_cnt != 1
                 or blocks[-1].is_null
                 or blocks[-1].block_hash is not None
                 or g.num_cached_block.get(rid, 0) != page
@@ -253,13 +256,36 @@ class StorageScheduling:
         if n < (1 if self.replay.interior_step else 2):
             self.stats["storage_near_boundary"] += 1
             return None
-        self.refs = (ids, history)
+        self.refs = (ids, history, self.replay.i, c.version, s.current_step)
         return ids, history, n
 
     def commit(self, count, end):
-        ids, history = self.refs
+        previous = self.refs
+        valid = self.span()
+        if valid is None or previous != self.refs or not 0 < count <= valid[2]:
+            self.stats["storage_invalidated"] += 1
+            return False
+        ids, history = valid[:2]
         c = self.control
         s = c.scheduler
+        if self.bulk:
+            # No allocation, publication, stop, in-flight step or feedback hook
+            # is permitted in this interval. An appended token can close a
+            # hash block, so use Request's own mutator, never bare counters.
+            tokens = [0] * count
+            for r in s.running:
+                r.num_computed_tokens += count
+                r.append_output_token_ids(tokens)
+                c.highwater[r.request_id] = r.num_computed_tokens
+            s.current_step += count
+            s.prefill_capacity_bound = False
+            c.index += count
+            c.version += 2 * count
+            if c.residency is not None:
+                c.residency.completed(SimpleNamespace(generated_tokens=ids, finished_request_ids=()))
+            self.stats["storage_bulk"] += count
+            self.stats["storage_committed"] += count
+            return True
         native = self.stable.issue(ids, count=count, dummy=0)
         step = SimpleNamespace(generated_tokens=dict.fromkeys(ids, count), finished_request_ids=())
         c.pending = (step, native)

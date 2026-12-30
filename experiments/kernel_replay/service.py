@@ -123,7 +123,8 @@ def serve(mode):
                             break
                     if lean:
                         value.append([m["device_ps"], m["inside"], m["kind"] == "build",
-                                      m.get("attn_path"), m.get("attn", 0), m.get("moe", 0)])
+                                      m.get("attn_path"), m.get("attn", 0), m.get("moe", 0),
+                                      m.get("moe_path"), m.get("route", 0)])
                     else:
                         value.append(m)
             if loops and loops.check and (len(request) == 2 or not lean):

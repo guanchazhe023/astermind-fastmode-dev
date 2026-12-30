@@ -226,6 +226,28 @@ class Grant(unittest.TestCase):
         self.assertEqual(advance(y, Time.from_ticks(0)).ticks, 0)
         y.scheduler.commit.assert_not_called()
 
+    def test_changed_global_grant_discards_all_proposals(self):
+        x = self.fixture(100 * 10**6)
+        quote = x.client.vector
+
+        def shrink(*args):
+            result = quote(*args)
+            x.limit = Time.from_ticks(10 * 10**6)
+            return result
+
+        x.client.vector = shrink
+        now = Time.from_ticks(0)
+        self.assertEqual(advance(x, now), now)
+        x.scheduler.commit.assert_not_called()
+        self.assertEqual((x.i, x.records), (7, []))
+
+    def test_changed_scheduler_does_not_publish_tokens(self):
+        x = self.fixture(100 * 10**6)
+        x.scheduler.commit.return_value = False
+        now = Time.from_ticks(0)
+        self.assertEqual(advance(x, now), now)
+        self.assertEqual((x.i, x.records), (7, []))
+
     def test_strict_tie_no_commit_for_one(self):
         x = self.fixture(22 * 10**6)
         now = Time.from_ticks(0)

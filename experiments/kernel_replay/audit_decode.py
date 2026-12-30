@@ -62,7 +62,7 @@ def main():
     split_network()
     layout = Layout(8, args.pp, block_count={2: 109941, 4: 286195}[args.pp])
     with a.metadata_collection_scope():
-        engine = Projection(layout)
+        engine = Projection(layout, batch_experts=True)
         load(args.catalog, engine)
         for w in range(1, 65):
             recipe = engine.by_width[w]

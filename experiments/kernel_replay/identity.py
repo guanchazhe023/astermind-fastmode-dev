@@ -3,8 +3,8 @@
 from hashlib import sha256
 from pathlib import Path
 
-REV = "8f3e0dcb44fe2b7f92a9d9f563b84b6c2242a30a"
-TREE = "97936fc2dca1aa12bc138dfc39bdc719b80c62811336f4c5564a58a9411f47b0"
+REV = "5a4509d4a615e45bf2a30e1884607a5614ed8cd3"
+TREE = "631c7b6317e7c29573ad34c579ff27a2a1b468d4b41325576883b06ee8dd02f5"
 
 
 def fingerprint(root):
@@ -24,6 +24,6 @@ def fingerprint(root):
 
 def check(root):
     n, digest = fingerprint(root)
-    if (n, digest) != (3675, TREE):
-        raise ValueError(f"SysPrism export does not match {REV} (3675 files, LFS resolved): {n} {digest}")
+    if (n, digest) != (3712, TREE):
+        raise ValueError(f"SysPrism export does not match {REV} (3712 files, LFS resolved): {n} {digest}")
     return digest

@@ -13,7 +13,7 @@ case "$mode" in
   prepare)
     mkdir -p "$dir"
     run catalog "$base.cat" --project --pp "$pp" --widths all
-    run experts "$base.cat" "$base.classes" --pp "$pp" --samples 8192
+    run experts "$base.cat" "$base.classes" --pp "$pp" --samples 8192 --steps "${EXPERT_STEPS:-2048}"
     run length_prices "$base.cat" "$base.lut" --limit 65536
     ;;
   replay)
@@ -28,7 +28,7 @@ case "$mode" in
     run fast_mode --private-trace "$target" --pp "$pp" --cells "$((32/pp))" --prefix-caching \
       --delivery first_then_rest --summary --no-trace --horizon-seconds 7200 \
       --workload "$here/workloads/geo/$region-$window.json" --catalog "$base.cat" \
-      --scheduler burst --residency frontier --expert-scope "$scope" --local-single --interior-step
+      --scheduler burst --residency frontier --expert-scope "$scope" --local-single --interior-step --max-span "${MAX_SPAN:-64}"
     ;;
   *) echo 'expected prepare or replay' >&2; exit 2;;
 esac

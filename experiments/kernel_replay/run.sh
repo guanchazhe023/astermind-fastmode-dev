@@ -3,19 +3,19 @@
 set -euo pipefail
 folder="$(cd "$(dirname "$0")" && pwd)"
 root="$(cd "$folder/../.." && pwd)"
-export SYSPRISM_SRC="${SYSPRISM_SRC:-/root/profile-8f3e0dc/dev}"
+export SYSPRISM_SRC="${SYSPRISM_SRC:-/root/uni3dev_5a4509d/new}"
 export ORBITServe_VLLM030_SOURCE="${ORBITServe_VLLM030_SOURCE:-/root/orbitserve-vllm030-source}"
 P="${PYTHON:-/root/fast_roofline_1224/replayenv/bin/python}"
 P="$(command -v "$P")"
 test -d "$ORBITServe_VLLM030_SOURCE/vllm"
 test -d "$SYSPRISM_SRC/src"
 export ORBITServe_VLLM030_PYTHON="$P"
-export MIDLAYER_VLLM030_SOURCE="$ORBITServe_VLLM030_SOURCE" MIDLAYER_VLLM030_PYTHON="$P"
+export MIDLAYER_VLLM030_SOURCE="$ORBITServe_VLLM030_SOURCE" MIDLAYER_VLLM030_PYTHON="${SYSPRISM_VLLM_WHEEL_PYTHON:-/root/.orbitserve-viz-20261120/bin/python}"
 export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 PYTHONDONTWRITEBYTECODE=1
 export HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 VLLM_TARGET_DEVICE=cpu VLLM_PLUGINS='' VLLM_NO_USAGE_STATS=1 VLLM_LOGGING_LEVEL=ERROR
 export ORBITServe_GLM53_MEMORY_PROJECTION="$folder/projection.json"
 unset PYTHONOPTIMIZE
-if [[ ${1:-} == probe_shapes || ${1:-} == paired_shapes || ${1:-} == check_shared || ${1:-} == matrix || ${1:-} == probe_v4 || ${1:-} == audit_decode || ${1:-} == review_cases || ${1:-} == bench_attention || ${1:-} == bench_decode || ${1:-} == validate_bindings || ${1:-} == check_boundaries || ${1:-} == length_prices ]]; then
+if [[ ${1:-} == check_bank || ${1:-} == probe_shapes || ${1:-} == paired_shapes || ${1:-} == check_shared || ${1:-} == matrix || ${1:-} == probe_v4 || ${1:-} == audit_decode || ${1:-} == review_cases || ${1:-} == bench_attention || ${1:-} == bench_decode || ${1:-} == validate_bindings || ${1:-} == check_boundaries || ${1:-} == length_prices ]]; then
   script="$1"
   shift
   cd "$SYSPRISM_SRC"

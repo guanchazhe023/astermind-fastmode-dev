@@ -177,12 +177,12 @@ def restore(device, entry):
     if w == 1:
         # Recover the price for eight distinct experts. No particular
         # per-step expert count is retained for larger widths.
-        # The catalog was built under stage routing. Verify its actual
+        # The projected catalog uses shared routing. Verify the original
         # per-rank counts before applying a different online policy. With
         # one token the eight distinct experts have a fixed TP-only cost.
-        if getattr(device, "batch_experts", False):
+        if getattr(device, "project", False) and not getattr(device, "batch_experts", False):
             program.device = copy(device)
-            program.device.batch_experts = False
+            program.device.batch_experts = True
         try:
             program.update([["decode", 1, 1, 0, 1]], 100001, check=True)
         finally:
@@ -236,7 +236,7 @@ def main():
         from project import Projection
         from layout import Layout
 
-        engine = Projection(Layout(args.tp, args.pp, block_count=blocks))
+        engine = Projection(Layout(args.tp, args.pp, block_count=blocks), batch_experts=True)
         device = engine.device
     else:
         if args.tp != 8 or args.pp not in (2, 4):

@@ -20,7 +20,7 @@ class ParallelClient(Client):
     def __init__(self, cfg):
         here = Path(__file__).resolve().parent
         if not os.getenv("SYSPRISM_SRC"):
-            raise ValueError("fast_mode requires SYSPRISM_SRC pointing to the pinned SysPrism 8f3e0dc export")
+            raise ValueError("fast_mode requires SYSPRISM_SRC pointing to the pinned SysPrism 5a4509d export")
         env = dict(os.environ, PYTHONPATH="." + os.pathsep + str(here))
         self.process = subprocess.Popen(
             [sys.executable, "-B", str(here / "parallel_service.py"), json.dumps(cfg)],

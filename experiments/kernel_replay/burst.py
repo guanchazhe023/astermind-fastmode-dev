@@ -47,7 +47,12 @@ def advance(replay, now):
         and all(w._progress[rid]["generated_tokens"] for rid in ids)
     )
     # Every check precedes the only mutation of live native state.
-    scheduler.commit(count, Time.from_ticks(begin + total))
+    # A proposal can be discarded. Never roll back already committed state.
+    for fence in (replay.limit, getattr(replay.wire.frame, "until", None)):
+        if fence is not None and begin + total >= fence.ticks:
+            return now
+    if scheduler.commit(count, Time.from_ticks(begin + total)) is False:
+        return now
     if count == 1:
         replay.counts["interior_step"] += 1
     tick = begin

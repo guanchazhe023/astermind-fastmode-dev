@@ -29,6 +29,7 @@ class Recipe:
         self.sparse = {}
         self.program = None
         self.draws = None
+        self.expert_bank = ()
 
     def histogram(self, seq, rank):
         rt = self.rt
@@ -200,7 +201,11 @@ class Recipe:
         a = perf_counter()
         singleton = self.width == 1 and self.mode != "delta" and not check
         draws = None if check else self.draws
-        if draws:
+        banked = draws is not None and 0 <= seq < len(self.expert_bank)
+        if banked:
+            # Only the routed MoE contribution. Attention still sees every KV length.
+            expert = self.expert_bank[seq]
+        elif draws:
             hist = draws.sample(seq)
         elif singleton:
             # Always 8 distinct experts. No per-expert device in this TP-only setup.
@@ -214,7 +219,9 @@ class Recipe:
                 if counts != tuple(c.kernel_spec.attributes["tokens_per_expert"]):
                     raise ValueError("native dev routing mismatch")
         b = perf_counter()
-        if draws:
+        if banked:
+            self.hits += len(self.moe)
+        elif draws:
             expert = draws.total(hist)
         elif singleton:
             expert = self.single_price
@@ -233,6 +240,7 @@ class Recipe:
             "fallbacks": self.program.fallbacks if self.program else None,
             "attn": a - t,
             "attn_path": attn_path,
+            "moe_path": "bank" if banked else "single" if singleton else "online",
             "route": b - a,
             "moe": end - b,
             "hits": self.hits,

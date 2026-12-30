@@ -1,8 +1,8 @@
 # Fast Mode 与 Decode 回放
 
-AsterMind 场景用 `compute_mode="fast_mode"` 进入 Huangjinwen 的 Decode 预测器。Detail 继续使用原来的计算流程。Fast 限 GLM-5.3 FP8、H200、vLLM 0.30、固定路由种子 20261225 和 SysPrism 8f3e0dc。旧的计算近似开关、内核表和环境变量 `ASTERMIND_PARALLEL`、`ASTERMIND_SYSPRISM_REPLAY` 不再选择预测器。
+AsterMind 场景用 `compute_mode="fast_mode"` 进入 Huangjinwen 的 Decode 预测器。Detail 继续使用原来的计算流程。Fast 限 GLM-5.3 FP8、H200、vLLM 0.30、固定路由种子 20261225 和 SysPrism 5a4509d。旧的计算近似开关、内核表和环境变量 `ASTERMIND_PARALLEL`、`ASTERMIND_SYSPRISM_REPLAY` 不再选择预测器。
 
-同构 TP 默认按批次统一专家负载。分段对照加 `--expert-scope stage`。详见 [Prefill 和 Mixed 结构复用](SHAPES.md)、[Attention 源码核对](ATTENTION_AUDIT.md) 和 [1～64 验证结果](VALIDATION64.md)。
+先看 [共享 MoE 和连续 Decode 的短窗验证](SHARED_DECODE.md)。同构 TP 默认按批次统一专家负载。分段对照加 `--expert-scope stage`。详见 [Prefill 和 Mixed 结构复用](SHAPES.md)、[旧版 Attention 源码核对](ATTENTION_AUDIT.md) 和 [旧版 1～64 验证结果](VALIDATION64.md)。
 
 配置下方环境并编译原生库后，可在仓库根目录运行两组小例子。输出文件必须尚不存在。
 
@@ -23,12 +23,14 @@ bash "$K/run.sh" fast_mode /tmp/tp8.json --tp 8 --dp 1 --decode-tokens 5
 
 ## 环境和首轮配对
 
-在 Linux 或 WSL 的 ext4 目录中使用 LF 源码。基线为 jiateng `e676ab7`，参考 Operator-level-Code `01c02ca` 的通信分离和连续推进，设备分支为 SysPrism `8f3e0dc`，vLLM 为 `ced6857`。实测用 Python 3.12.3 和 CPU 版依赖，已有环境如下。其他机器可按同一版本设置这三个路径，Python 环境需满足仓库和 dev 的依赖。
+在 Linux 或 WSL 的 ext4 目录中使用 LF 源码。基线为 jiateng `e676ab7`，参考 Operator-level-Code `01c02ca` 的通信分离和连续推进，设备分支为 SysPrism `5a4509d`，vLLM 为 `ced6857`。实测用 Python 3.12.3 和 CPU 版依赖，已有环境如下。其他机器可按同一版本设置这些路径，Python 环境需满足仓库和 dev 的依赖。
 
 ```bash
 export PYTHON=/root/fast_roofline_1224/replayenv/bin/python
 export ORBITServe_VLLM030_SOURCE=/root/orbitserve-vllm030-source
-export SYSPRISM_SRC=/root/profile-8f3e0dc/dev
+export SYSPRISM_SRC=/root/uni3dev_5a4509d/new
+export SYSPRISM_VLLM_WHEEL_PYTHON=/root/.orbitserve-viz-20261120/bin/python
+export MIDLAYER_VLLM030_PYTHON="$SYSPRISM_VLLM_WHEEL_PYTHON"
 export ORBITServe_GLM53_MEMORY_PROJECTION="$PWD/experiments/kernel_replay/projection.json"
 export PYTHONPATH="$PWD:$PWD/astermind/engine/compute/upstream:$ORBITServe_VLLM030_SOURCE"
 export VLLM_TARGET_DEVICE=cpu VLLM_PLUGINS='' VLLM_NO_USAGE_STATS=1
@@ -40,7 +42,7 @@ K=experiments/kernel_replay
 taskset -c 2 bash "$K/pair.sh" /tmp/new-sysprism-pair
 ```
 
-dev 环境需要 `zstandard`、固定提交的 `third_party/protobridge` 子模块及其许可证，以及 `build/lru_sim.so`。新副本需先拉齐 LFS，再在其根目录中用 `mkdir -p build && gcc -O3 -shared -fPIC src/kernel/csrc/lru_sim.c -o build/lru_sim.so` 构建。实验入口核对五个目录中 3,675 个文件的内容，遇到错误版本时停止。甲乙两组使用同一场景，两个同时发出的请求经上行链路先后到达。输出 `profiles.csv`、`verified.json` 和每批明细。已有前缀不会覆盖。只测一个组合可用以下命令。
+新版从 SYSPRISM_VLLM_WHEEL_PYTHON 所在环境的 vLLM 0.30.0 wheel 读取并校验 MoE 分块配置。dev 环境需要 `zstandard`、固定提交的 `third_party/protobridge` 子模块及其许可证，以及 `build/lru_sim.so`。新副本需先拉齐 LFS，再在其根目录中用 `mkdir -p build && gcc -O3 -shared -fPIC src/kernel/csrc/lru_sim.c -o build/lru_sim.so` 构建。实验入口核对五个目录中 3,712 个文件的内容，遇到错误版本时停止。甲乙两组使用同一场景，两个同时发出的请求经上行链路先后到达。输出 `profiles.csv`、`verified.json` 和每批明细。已有前缀不会覆盖。只测一个组合可用以下命令。
 
 ```bash
 bash "$K/run.sh" fast_mode --private-trace --reference out/ref --fresh-wire --repeat
@@ -55,10 +57,10 @@ bash "$K/run.sh" fast_mode --private-trace out/changed --scheduler burst --workl
 |`--pp 2` 或 `--pp 4`|每段 TP8，固定每星一段，H200、FP8、DP1、EP1、无 MTP、同步、固定种子。|
 |`--scheduler native`|每个逻辑批调用 vLLM 0.30 原生调度并反馈，全新请求和变化边界始终由原生逻辑处理。默认开启。|
 |`--scheduler pages`、`incremental`|无前缀共享时，分别只增量维护页窗口，或进一步投影同一驻留页内的稳定 Decode 决策。|
-|`--scheduler burst --max-span 32`|在已确认的活跃集、KV 页、输出和外部事件边界内合并稳定步。每步仍有独立预测和完成时刻。候选不写活状态，提交严格早于上界的前缀。|
+|`--scheduler burst --max-span 64`|在已确认的活跃集、KV 页、输出和外部事件边界内合并稳定步。每步仍有独立预测和完成时刻。候选不写活状态，提交严格早于上界的前缀。|
 |`--residency frontier`、`check`|仅用于启用原生前缀缓存的存储控制器。已证明仍驻留的前缀页跳过复查，驱逐和上下文变化使证明失效。check 逐次与原全扫核对。|
 |`--fresh-wire --repeat`|每批重算两波星间八流。去掉 repeat 只解第一波，乘二。两个选项都去掉时还可跨批复用。强制重算使用逐批调度。|
-|`--delivery first_then_rest --summary`|首 token 单发，其他 token 在末尾交付，保留请求与计数，省略详细历史。默认按批输出。只在交付和记录设置相同的运行之间比对。|
+|`--delivery first_then_rest --summary`|首 token 单发，其他 token 在末尾交付，保留请求与计数，省略详细历史。轨迹入口默认 first_then_rest。只在交付和记录设置相同的运行之间比对。|
 |`--no-trace`|额外省掉逐批 JSON，保留每个 Cell 有序的设备、星内和星间时长 SHA-256 及总计。可与有明细的运行复核。|
 |`--count-outputs`|仅限单 Cell 单请求、无前缀、burst、summary 和 first_then_rest。在授权区间内把只更新计数的回调合并。多 Cell 会改变引擎边界，已禁止。|
 |`--host-profile`|保存父进程 cProfile，显著干扰墙钟。可用 `--gc-burst` 申请原生离线 GC 策略，是否生效看 json 的 gc.active。|
