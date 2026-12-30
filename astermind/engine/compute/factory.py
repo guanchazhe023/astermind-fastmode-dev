@@ -419,7 +419,10 @@ def vllm030_byte_budget(config, model, hardware):
 
 def _fast_vllm030_with_byte_budget(config, pool_name, model, hardware, requested=None):
     config = resolve_batch_token_budget(config)
-    budgets, percentage, layers, layout, k3 = vllm030_byte_budget(config, model, hardware)
+    # SysPrism uses midlayer timing inside Fast; session storage still
+    # needs the Fast scheduler's post-load, per-rank memory projection.
+    allocation = replace(config, compute_mode="fast_mode") if config.sysprism_detail else config
+    budgets, percentage, layers, layout, k3 = vllm030_byte_budget(allocation, model, hardware)
     if requested is None:
         if not k3:
             raise ValueError("hybrid native budget requires the supported K3 source")

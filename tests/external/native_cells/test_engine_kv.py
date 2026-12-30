@@ -15,8 +15,7 @@ class EngineKVTests(TestCase):
                 raw = scene("DS06-" + operation, compute_mode=mode)
                 raw.update(timeline_granularity=timeline, cell_power={"cellA": dict(active_w=100, idle_w=2)})
                 if mode == "fast_mode" and timeline == "request":
-                    raw.update(fast_cell_local_history=True, cell_selection="least_loaded_per_turn",
-                               fast_decode_table=True)
+                    raw.update(fast_cell_local_history=True, cell_selection="least_loaded_per_turn")
                 for cell in raw["cells"]:
                     cell.update(scheduler_adapter="vllm_0_30", enable_chunked_prefill=True)
                 # Neither request carries a manual hit hint.

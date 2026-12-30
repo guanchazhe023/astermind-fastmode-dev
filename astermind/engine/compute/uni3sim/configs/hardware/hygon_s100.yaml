@@ -1,0 +1,30 @@
+# User reference 海光卡spec.jpg (S100). Per device, decimal SI.
+# PCIe, HBM, 8-card host. 200/400 GB/s (2/4 links). TDP 400 W.
+# Nominal matrix scenario. Sparsity convention and sustained rates unknown.
+# FP6 504 TFLOP/s. FP4 1008 TFLOP/s for explicit packed FP4 math only.
+hardware_id: hygon_s100
+clock_domains: {}
+components:
+  - {name: tensor_bf16, count: 1, type: compute, role: compute_tensor, scope: shared, capacity_per_second: 252000000000000}
+  - {name: tensor_fp16, count: 1, type: compute, role: compute_tensor_fp16, scope: shared, capacity_per_second: 252000000000000}
+  - {name: tensor_fp8, count: 1, type: compute, role: compute_tensor_fp8, scope: shared, capacity_per_second: 504000000000000}
+  - {name: tensor_fp4, count: 1, type: compute, role: compute_tensor_fp4, scope: shared, capacity_per_second: 1008000000000000}
+  - name: dram
+    count: 1
+    type: memory
+    role: dram
+    scope: shared
+    capacity_per_second: 1400000000000
+    size_bytes: 72000000000
+resource_groups: []
+memory_subsystem: {l2_partition_count: 1}
+scheduling: {}
+interconnect:
+  host_pcie: {generation: 6, lanes: 16}
+  # No peer rate without link direction and a bound deployment topology.
+  parameter_source: user_20261225_hygon_s100_interfaces
+features:
+  kernel_memory_model: roofline
+  kernel_dtype: bf16
+  async_output_release: self
+  parameter_source: user_20261225_hygon_s100_rated_sparsity_unspecified

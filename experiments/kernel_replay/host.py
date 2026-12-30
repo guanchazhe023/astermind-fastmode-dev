@@ -6,7 +6,7 @@ from collections import Counter
 from contextlib import ExitStack, contextmanager
 from time import perf_counter
 
-from astermind.engine.simulation import _table_event_allocations
+from astermind.engine.simulation import _fast_event_allocations
 
 
 @contextmanager
@@ -24,7 +24,7 @@ def observe(profile, boost):
             metrics["collections"][generation] += 1
 
     with ExitStack() as stack:
-        stack.enter_context(_table_event_allocations(boost))
+        stack.enter_context(_fast_event_allocations(boost))
         metrics["active"] = gc.get_threshold()
         gc.callbacks.append(audit)
         stack.callback(gc.callbacks.remove, audit)

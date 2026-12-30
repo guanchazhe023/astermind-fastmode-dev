@@ -83,7 +83,7 @@ class SendCalendarTests(TestCase):
         self.assertIsNone(cal.reprice(changed))
         self.assertIs(store.encode(1, changed), changed)
 
-    def replay(self, optimized, *, gap_ns=350000, interrupt=None, outage=None, trace=True, approx=False):
+    def replay(self, optimized, *, gap_ns=350000, interrupt=None, outage=None, trace=True):
         data = scene("DS03", compute_mode="fast_mode")
         data["requests"] = []
         data["communication"]["trace_service"] = trace
@@ -102,7 +102,7 @@ class SendCalendarTests(TestCase):
         comm = network.communication_policy
         comm.loop.events = deque(maxlen=0)
         d = host.request_driver = driver(host, network)
-        d.sim.config = cfg.model_copy(update={"fast_approximate_decode": approx})
+        d.sim.config = cfg
         if optimized:
             comm.trace = _CountOnly()
             comm.prepare_fast_frames()
@@ -199,6 +199,6 @@ class SendCalendarTests(TestCase):
                 live, _, _ = self.replay(False, gap_ns=gap, trace=False)
                 compact, _, _ = self.replay(True, gap_ns=gap, trace=False)
                 self.assertEqual(live, compact)
-                approx, counts, _ = self.replay(True, gap_ns=gap, trace=False, approx=True)
-                self.assertEqual(live, approx)
+                optimized, counts, _ = self.replay(True, gap_ns=gap, trace=False)
+                self.assertEqual(live, optimized)
                 self.assertEqual(counts["independent_pool_windows"], 0)

@@ -19,7 +19,7 @@ AsterMind is an extensible system-level simulator for space computing. It evalua
 
 Developers can configure workloads and constellation scenarios to compare link establishment, routing, scheduling, and model deployment strategies under orbital operating constraints. This supports end-to-end performance evaluation and helps identify what limits serving performance.
 
-Set `compute_mode` to `detail_mode` for the original UniSim reference or `fast_mode` for [SysPrism dev Two-step](doc/detail-acceleration.md#sysprism-fast) with live inter-satellite transfers. To use the Kernel tables in Fast, set each participating Cell's `kernel_table_file` and `kernel_table_policy` to the matching file and `family`. Check `measurement.fast_backends` for per-Cell SysPrism and UniSim fallback counts. See the [execution guide](doc/detail-acceleration.md), [table builder guide](doc/offline-kernel-tables.md) and [offline runner](scripts/run_fast_offline.py).
+Both modes use [Uni³Sim dev 5a4509d4 Two-step](doc/sysprism-detail.md) with native per-Cell structure reuse. Use `detail_mode` for reference execution and `fast_mode` for [extended GLM pipeline reuse, compact execution and network caching](doc/detail-acceleration.md#sysprism-fast). Check `measurement.detail_backends` or `measurement.fast_backends` for each Cell’s source commit, batch counts and fallback reasons. The [GLM-5.3 replay](experiments/kernel_replay/README.md) explicitly enables three layer templates and incremental Decode pricing in Fast, with one shared expert-load sample per batch by default. Use `--expert-scope stage` for independent PP samples. The [offline runner](scripts/run_fast_offline.py) uses the same two-mode configuration schema.
 
 <p align="center">
   <picture>

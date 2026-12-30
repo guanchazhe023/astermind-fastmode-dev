@@ -1,0 +1,33 @@
+# User reference 天数天垓300规格参数_副本.pdf, p. 1 (TIANGAI300_OAM). Per device, decimal SI.
+# 天垓300 OAM 2.0, HBM3e, P2P 768 GB/s. TDP 1000 W.
+# Nominal matrix scenario. Sparsity convention and sustained rates unknown.
+# FP64 30 TFLOP/s. FP4 1200 TFLOP/s for explicit packed FP4 math only.
+hardware_id: iluvatar_tiangai300_oam
+clock_domains: {}
+components:
+  - {name: tensor_bf16, count: 1, type: compute, role: compute_tensor, scope: shared, capacity_per_second: 640000000000000}
+  - {name: tensor_fp16, count: 1, type: compute, role: compute_tensor_fp16, scope: shared, capacity_per_second: 640000000000000}
+  - {name: tensor_fp8, count: 1, type: compute, role: compute_tensor_fp8, scope: shared, capacity_per_second: 1200000000000000}
+  - {name: tensor_fp4, count: 1, type: compute, role: compute_tensor_fp4, scope: shared, capacity_per_second: 1200000000000000}
+  - {name: tensor_int8, count: 1, type: compute, role: compute_tensor_int8, scope: shared, capacity_per_second: 1200000000000000}
+  # Separate FP32 rating interpreted as the FP32 FMA peak. No SFU rate.
+  - {name: vector_fp32, count: 1, type: compute, role: compute_fma, scope: shared, capacity_per_second: 60000000000000}
+  - name: dram
+    count: 1
+    type: memory
+    role: dram
+    scope: shared
+    capacity_per_second: 3600000000000
+    size_bytes: 144000000000
+resource_groups: []
+memory_subsystem: {l2_partition_count: 1}
+scheduling: {}
+interconnect:
+  host_pcie: {generation: 5, lanes: 16}
+  # No peer rate without link direction and a bound deployment topology.
+  parameter_source: user_20261225_iluvatar_tiangai300_oam_interfaces
+features:
+  kernel_memory_model: roofline
+  kernel_dtype: bf16
+  async_output_release: self
+  parameter_source: user_20261225_iluvatar_tiangai300_oam_rated_sparsity_unspecified

@@ -13,10 +13,9 @@ from src.serving.kernel_lowering.plan_templates import PlanTemplates, active_slo
 
 class KernelPlanModeTests(TestCase):
     def test_selection_and_scope(self):
-        for spelling in ("kernelplan_mode", "kernalplanmode"):
-            cfg = ComputeModeConfig(compute_mode=spelling)
-            self.assertEqual(cfg.compute_mode, "kernelplan_mode")
-            self.assertEqual(cfg.executor_compute_mode, "midlayer")
+        for spelling in ("kernelplan_mode", "kernalplanmode", "kernel_lut_mode", "batch_roofline"):
+            with self.subTest(mode=spelling), self.assertRaises(ValueError):
+                ComputeModeConfig(compute_mode=spelling)
         bank, other = PlanTemplates(), PlanTemplates()
         self.assertIsNot(bank.slots["mixed"], other.slots["mixed"])
         with self.assertRaisesRegex(RuntimeError, "abort"):

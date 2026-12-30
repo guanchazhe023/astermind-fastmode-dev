@@ -77,7 +77,7 @@ def contract(device):
         "physical_layers": device.original,
         "local": local,
         "dev": REV,
-        "tree": check(Path.cwd(), allow_pp=True),
+        "tree": check(Path.cwd()),
         "pp": device.pp,
         "tp": device.tp,
         "model": a.MODEL_SHA,
@@ -175,7 +175,7 @@ def main():
     )
     if not widths or min(widths) < 1 or max(widths) > 64:
         raise ValueError("widths 1..64 required")
-    check(Path.cwd(), allow_pp=True)
+    check(Path.cwd())
     split_network()
     blocks = args.block_count or {(8, 2):109941, (8, 4):286195}.get((args.tp, args.pp))
     if not blocks or blocks < 1:

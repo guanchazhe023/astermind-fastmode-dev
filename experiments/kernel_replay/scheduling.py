@@ -30,7 +30,6 @@ class Scheduling:
         if rows is None:
             raise ValueError("compact Decode is not supported by this scheduler")
         backend.decode_rows = c._decode_rows = rows
-        backend.project_decode = lambda *a, **kwargs: None
         self.raw = rows.issue_step
         if mode in ("incremental", "burst"):
             self.stable = StableSchedule.create(rows, burst=mode == "burst")

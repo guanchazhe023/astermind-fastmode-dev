@@ -1,0 +1,34 @@
+# User reference 海光卡spec.jpg (S2000). Per device, decimal SI.
+# 8-card OAM, HBM. TDP 1000/1200 W.
+# Nominal matrix scenario. Sparsity convention and sustained rates unknown.
+# FP6 1336 TFLOP/s. FP4 2672 TFLOP/s for explicit packed FP4 math only.
+hardware_id: hygon_s2000
+clock_domains: {}
+components:
+  - {name: tensor_bf16, count: 1, type: compute, role: compute_tensor, scope: shared, capacity_per_second: 668000000000000}
+  - {name: tensor_fp16, count: 1, type: compute, role: compute_tensor_fp16, scope: shared, capacity_per_second: 668000000000000}
+  - {name: tensor_fp8, count: 1, type: compute, role: compute_tensor_fp8, scope: shared, capacity_per_second: 1336000000000000}
+  - {name: tensor_fp4, count: 1, type: compute, role: compute_tensor_fp4, scope: shared, capacity_per_second: 2672000000000000}
+  - name: dram
+    count: 1
+    type: memory
+    role: dram
+    scope: shared
+    capacity_per_second: 3400000000000
+    size_bytes: 144000000000
+resource_groups: []
+memory_subsystem: {l2_partition_count: 1}
+scheduling: {}
+interconnect:
+  host_pcie: {generation: 6, lanes: 16}
+  # HySW 2.0 Clos. Symmetric full duplex, 1600 GB/s total per endpoint.
+  scale_up_link: hysw2
+  scale_up_domain_kind: fixed_system
+  scale_up_max_devices: 8
+  scale_up_unidir_bw_GB_s: 800
+  parameter_source: user_20261225_hygon_s2000_interfaces
+features:
+  kernel_memory_model: roofline
+  kernel_dtype: bf16
+  async_output_release: self
+  parameter_source: user_20261225_hygon_s2000_rated_sparsity_unspecified

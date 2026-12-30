@@ -36,7 +36,7 @@ class SceneCatalogTests(unittest.TestCase):
             with self.subTest(config=cls.__name__):
                 field = cls.model_json_schema()["properties"]["compute_mode"]
                 self.assertEqual(field["enum"], ["detail_mode", "fast_mode"])
-                self.assertNotIn("default", field)
+                self.assertEqual(field["default"], "detail_mode")
 
     def test_invalid_mode_suggests_only_public_choices(self):
         with self.assertRaises(ValueError) as error:
@@ -46,14 +46,10 @@ class SceneCatalogTests(unittest.TestCase):
         self.assertNotIn("kernel_lut_mode", str(error.exception))
 
     def test_legacy_dispatch_is_preserved_when_reading_saved_configs(self):
-        self.assertEqual(SceneDeployment().compute_mode, "midlayer")
+        self.assertEqual(SceneDeployment().compute_mode, "detail_mode")
         for saved, mode, backend in (
-            ("midlayer", "midlayer", "midlayer"),
-            ("roofline", "roofline", "roofline"),
-            ("kernelplan_mode", "kernelplan_mode", "midlayer"),
-            ("kernalplanmode", "kernelplan_mode", "midlayer"),
-            ("kernel_lut_mode", "kernel_lut_mode", "midlayer"),
-            ("batch_roofline", "fast_mode", "fast_mode"),
+            ("midlayer", "detail_mode", "midlayer"),
+            ("roofline", "detail_mode", "roofline"),
             ("detail_mode", "detail_mode", "midlayer"),
             ("fast_mode", "fast_mode", "fast_mode"),
         ):

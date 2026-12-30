@@ -1,4 +1,4 @@
-"""Pinned standalone SysPrism 8f3e0dc vs AsterMind's SysPrism Fast adapter."""
+"""Pinned standalone Uni3Sim 5a4509d4 vs AsterMind's SysPrism Fast adapter."""
 from types import SimpleNamespace
 from unittest import TestCase
 
@@ -39,18 +39,24 @@ class SysPrismDetailTests(TestCase):
         for mode in ("detail_mode", "midlayer", "fast_mode"):
             config = SimulationConfig.model_validate(scene("DS03", compute_mode=mode))
             self.assertEqual(_sysprism_fast(config, config.cells[0]), mode == "fast_mode")
-        table = config.cells[0].model_copy(update={"kernel_table_file": "explicit.table"})
-        self.assertFalse(_sysprism_fast(config, table))
-        legacy = config.model_copy(update={"fast_decode_table": True})
-        self.assertFalse(_sysprism_fast(legacy, config.cells[0]))
-
+        for key in ("fast_decode_table", "fast_decode_reuse_window", "fast_prefill_reuse",
+                    "fast_approximate_decode", "fast_approximate_prefill", "fast_stable_decode"):
+            raw = scene("DS03", compute_mode="fast_mode")
+            raw[key] = True
+            with self.subTest(key=key), self.assertRaisesRegex(ValueError, key):
+                SimulationConfig.model_validate(raw)
+        for key in ("kernel_table_file", "fast_roofline", "isolated_isl_table_file"):
+            raw = scene("DS03", compute_mode="fast_mode")
+            raw["cells"][0][key] = "obsolete"
+            with self.subTest(key=key), self.assertRaisesRegex(ValueError, key):
+                SimulationConfig.model_validate(raw)
 
     def test_hardware_evidence_is_packaged(self):
         import hashlib
         import json
         from pathlib import Path
-        from astermind.engine.compute.sysprism.src.kernel.hardware_spec import HWSpec
-        directory = Path(ROOT).parent / "sysprism/configs/hardware"
+        from astermind.engine.compute.uni3sim.src.kernel.hardware_spec import HWSpec
+        directory = Path(ROOT).parent / "uni3sim/configs/hardware"
         for device in ("nvidia_h200", "nvidia_a800", "metax_c500", "ascend_910b"):
             with self.subTest(device=device):
                 self.assertEqual(HWSpec(directory / (device + ".yaml")).hardware_id, device)
@@ -82,7 +88,7 @@ class SysPrismDetailTests(TestCase):
         for tp, pp, ep, count, seconds in (
             (1, 1, False, 478, (0.003947781442989424, 0.0038341587261426203)),
             (2, 2, False, 1040, (0.00249709501060339, 0.0024081732652709905)),
-            (2, 1, True, 2036, (0.008269512376274645, 0.0036385911992083673)),
+            (2, 1, True, 2036, (0.008358768559654953, 0.003717374447769355)),
         ):
             execution = runtime(tp, pp, ep)
             owners = {("main", rank): "A" for rank in range(tp * pp)}
@@ -104,21 +110,56 @@ class SysPrismDetailTests(TestCase):
         self.assertTrue(sends)
         self.assertEqual(sends, {k for k, call in plan.calls.items() if call.duration is None})
 
-    def test_glm_pipeline_rebinds_decode_and_keeps_live_sends(self):
-        from astermind.engine.compute.sysprism.src.serving._reuse import _BYPASS_REUSE
+    def test_fast_prefill_uses_detail_only_for_unbound_gather(self):
+        from astermind.engine.compute.uni3sim.src.kernel.kernel_base import (
+            Unsupported, predict, unbound_gather_cost,
+        )
+        from unittest.mock import patch
+        from src.kernel.predictors.vector import VectorPredictor
 
-        for pp, ep, width in ((4, False, 1), (2, True, 3)):
+        cfg = MidlayerCellConfig(
+            ROOT, model_file="configs/model/glm-5.3.json",
+            hardware_file="configs/hardware/nvidia_h200.yaml", hardware_id="nvidia_h200",
+            tensor_parallel_size=2, pipeline_parallel_size=4, expert_routing_seed=42,
+            scheduler_adapter="vllm_0_30", sysprism_detail=True, kv_block_size_tokens=256,
+            max_model_len=4096, max_batched_tokens=512, max_requests=4, num_kv_blocks=256)
+        execution = create_midlayer_runtime(cfg, with_scheduler=False)[1]
+        bridge = execution.sysprism_detail
+        owners = {("main", rank): rank // 2 for rank in range(8)}
+        step = batch(0)
+        with patch.object(bridge, "_detail_gather", wraps=bridge._detail_gather) as gather:
+            plan = bridge.predict(execution, step, (14,), owners)
+        self.assertIsInstance(plan, TimedPlan, bridge.stats)
+        self.assertEqual(bridge.stats["legacy_batches"], 0)
+        self.assertGreater(bridge.stats["detail_gather_predictions"], 0)
+        self.assertIsNone(unbound_gather_cost.get())
+
+        spec = gather.call_args_list[0].args[0]
+        self.assertEqual(spec.variant, "gather")
+        self.assertIsNone(spec.launch)
+        expected = VectorPredictor().analytical_without_launch(spec, execution.hardware_by_id[cfg.hardware_id])
+        copies = [call for key, call in plan.calls.items() if key.endswith(":attention:key-nope-copy")]
+        self.assertTrue(copies)
+        self.assertTrue(all(call.duration == expected.t_total_s for call in copies))
+        with self.assertRaises(Unsupported):
+            predict(spec, bridge.context.hardware_by_id[cfg.hardware_id], "two_step")
+
+    def test_glm_pipeline_rebinds_decode_and_keeps_live_sends(self):
+        from astermind.engine.compute.uni3sim.src.serving._reuse import _BYPASS_REUSE, _FAST_GLM_PP
+
+        for tp, pp, ep, width in ((2, 4, False, 1), (2, 2, True, 3), (8, 1, False, 1)):
             cfg = MidlayerCellConfig(
                 ROOT, model_file="configs/model/glm-5.3.json",
                 hardware_file="configs/hardware/nvidia_h200.yaml", hardware_id="nvidia_h200",
-                tensor_parallel_size=2, pipeline_parallel_size=pp, enable_expert_parallel=ep,
-                expert_routing_seed=42, scheduler_adapter="vllm_0_30", sysprism_detail=True,
+                tensor_parallel_size=tp, pipeline_parallel_size=pp, enable_expert_parallel=ep,
+                expert_routing_seed=42, scheduler_adapter="vllm_0_30",
+                sysprism_detail=pp > 1, dev_reference=pp == 1,
                 max_model_len=40960, max_batched_tokens=4096, max_requests=32,
                 num_kv_blocks=4096, kv_block_size_tokens=256, enable_chunked_prefill=True,
                 compute_mode="midlayer")
             execution = create_midlayer_runtime(cfg, with_scheduler=False)[1]
-            owners = {("main", rank): rank // 2 for rank in range(pp * 2)}
-            bridge = execution.sysprism_detail
+            owners = {("main", rank): rank // tp for rank in range(pp * tp)}
+            bridge = execution.sysprism_detail if pp > 1 else execution.dev_reference
 
             def predict(i, size):
                 rows = tuple(ScheduledRequest(f"r{j}", "decode", 0, 1,
@@ -131,19 +172,20 @@ class SysPrismDetailTests(TestCase):
                 self.assertIsInstance(plan, TimedPlan, bridge.stats)
                 return plan
 
-            with self.subTest(pp=pp, ep=ep):
+            with self.subTest(tp=tp, pp=pp, ep=ep):
                 for i in range(4):
                     bound = predict(i, width)
+                self.assertFalse(_FAST_GLM_PP.get())
                 stats = bridge.context.cache_stats()["step_reuse"]
                 for part in ("step_operator_graph", "physical_kernel_plan", "timeline"):
                     self.assertGreater(stats[part]["reuses"], 0)
                 sends = [c for c in bound.calls.values() if c.transfer and c.transfer.operation == "send_recv"]
-                self.assertTrue(sends)
+                self.assertEqual(bool(sends), pp > 1)
                 self.assertTrue(all(c.duration is None for c in sends))
                 # Fresh source at identical live KV and routing inputs. The
                 # retained recording may use a different step namespace.
                 execution = create_midlayer_runtime(cfg, with_scheduler=False)[1]
-                bridge = execution.sysprism_detail
+                bridge = execution.sysprism_detail if pp > 1 else execution.dev_reference
                 token = _BYPASS_REUSE.set(True)
                 try:
                     for i in range(4):
@@ -157,6 +199,31 @@ class SysPrismDetailTests(TestCase):
                            for (name, idx), deps, *rest in plan.logical]
                     return calls, dag
                 self.assertEqual(signature(bound), signature(fresh))
+
+    def test_reference_handles_gather_prefill_and_resets_scopes(self):
+        from astermind.engine.compute.uni3sim.src.kernel.kernel_base import unbound_gather_cost
+        from astermind.engine.compute.uni3sim.src.serving._reuse import _BYPASS_REUSE
+        from astermind.engine.compute.detail_schedule import RequestPlan
+
+        cfg = MidlayerCellConfig(
+            ROOT, model_file="configs/model/glm-5.3.json",
+            hardware_file="configs/hardware/nvidia_h200.yaml", hardware_id="nvidia_h200",
+            tensor_parallel_size=2, pipeline_parallel_size=4, expert_routing_seed=42,
+            scheduler_adapter="vllm_0_30", dev_reference=True, kv_block_size_tokens=256,
+            max_model_len=4096, max_batched_tokens=512, max_requests=4, num_kv_blocks=256)
+        execution = create_midlayer_runtime(cfg, with_scheduler=False)[1]
+        owners = {("main", rank): rank // 2 for rank in range(8)}
+        plan = prepare_scheduled_step(execution, batch(0), (14,), owners=owners, request_only=True)
+        bridge = execution.dev_reference
+        self.assertIsInstance(plan, TimedPlan, bridge.stats)
+        self.assertNotIsInstance(plan, RequestPlan)
+        self.assertGreater(bridge.stats["detail_gather_predictions"], 0)
+        self.assertEqual(bridge.stats["legacy_batches"], 0)
+        self.assertTrue(any(c.duration is None and c.transfer.operation == "send_recv"
+                            for c in plan.calls.values()))
+        self.assertIsNone(unbound_gather_cost.get())
+        self.assertFalse(_BYPASS_REUSE.get())
+        self.assertFalse(hasattr(execution, "sysprism_detail"))
 
     def test_old_plan_compiler_and_unisim_fallback_remain_available(self):
         self.assertFalse(hasattr(runtime(compute_mode="fast_mode"), "sysprism_detail"))

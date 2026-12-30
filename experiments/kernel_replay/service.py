@@ -6,9 +6,9 @@ import time
 from pathlib import Path
 
 start = time.perf_counter()
-from identity import REV, PP_TREE, check
+from identity import REV, check
 
-dev_tree = check(Path.cwd(), allow_pp=True)
+dev_tree = check(Path.cwd())
 import adapter as a
 from device import Device, measured, split_network
 from moe_reuse import native_sampler
@@ -69,7 +69,7 @@ def serve(mode, scope, independent):
         json.dumps(
             {
                 "init": time.perf_counter() - start,
-                "source": REV + ("+pp-q1" if dev_tree == PP_TREE else ""),
+                "source": REV,
                 "tp": device.tp,
                 "prediction_preparation": preparation,
                 "native_routes": mode == "ordered" and device.fast_moe and native_sampler() is not None,
