@@ -155,7 +155,6 @@ class MidlayerCellConfig:
     sysprism_detail: bool = False
     # Full Uni3Sim reference, distinct from the compact SysPrism Fast adapter.
     dev_reference: bool = False
-    glm_replay: bool = False
 
 
 def _runtime_inputs(config, model, *, portable_fp8=False, fast_mode=False):
@@ -419,7 +418,7 @@ def create_midlayer_runtime(config: MidlayerCellConfig, *, with_scheduler: bool 
         # Older explicit snapshots provide eager Host intervals with the device timeline.
         materialize_timeline_details=host_profiles is not None,
     )
-    if fast_mode and not config.glm_replay:
+    if fast_mode:
         from .fast_mode.plans import FastPlans
         from .fast_mode.lowering import SlotLoweringMemo
         from .fast_mode.programs import OperatorPrograms
@@ -442,7 +441,7 @@ def create_midlayer_runtime(config: MidlayerCellConfig, *, with_scheduler: bool 
         validate_workload_emission_parallelism(deployment, model, allow_single_pool_tp2=True,
             allow_single_pool_ep2=True, allow_single_pool_tp1_pp=True, allow_single_pool_tp2_pp2=True,
             runtime_inputs=execution.runtime_inputs)
-    if config.dev_reference and (config.sysprism_detail or config.glm_replay or config.compute_mode != "midlayer"):
+    if config.dev_reference and (config.sysprism_detail or config.compute_mode != "midlayer"):
         raise ValueError("Uni3Sim reference requires the native Two-step mode")
     if ((config.sysprism_detail or config.dev_reference) and not fast_mode and not config.kernelplan_templates
             and not config.kernel_lut and not config.kernel_table_file):

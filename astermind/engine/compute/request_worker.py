@@ -95,19 +95,12 @@ class LocalBackend:
         self.control, self.compute = control, compute
         self.plan = getattr(control, "plan_local_step", control.plan_step)
         self.read_kv_bytes = getattr(control, "local_kv_bytes", None)
-        self.decode_rows = None
 
     def plan_cell_batch(self, now):
         step = self.plan(now)
-        # GLM replay may mirror native vLLM pages for stable scheduling.
-        if self.decode_rows is not None and self.decode_rows.pages is None:
-            self.decode_rows.observe(step)
         return (step, self.compute.predict(step)) if step is not None else (None, None)
 
     def complete_step(self, step, end):
-        if self.decode_rows is not None and self.decode_rows.current is step:
-            self.decode_rows.complete(step)
-            return
         self.control.complete_step(step, end, execute_model=False,
                                    execute_transfers=False, sample_tokens=False)
 
@@ -136,8 +129,7 @@ class RequestWorker(ServingScheduler):
         executor = RuntimeBatchExecutor(net.cell_id, loop, self.transport, net.placements,
                                         on_batch_complete=self._batch)
         self.fast_plans = getattr(compute.execution, "fast_plans", None)
-        replay = options.get("glm_replay")
-        executor.fast_summary = self.fast_plans is not None or replay is not None
+        executor.fast_summary = self.fast_plans is not None
         self.group_outputs = executor.fast_summary and options.get("group_outputs", False)
         self.reported_stats = Counter()
         self.defer_performance_stats = executor.fast_summary
@@ -174,9 +166,6 @@ class RequestWorker(ServingScheduler):
             enter = getattr(control, "begin_fast_prediction", None)
             if enter is not None:
                 enter()
-
-        if replay is not None:
-            replay(self)
 
     def storage_rpc(self, name, *args):
         return getattr(self.backend.control, name)(*args)
@@ -271,9 +260,6 @@ class RequestWorker(ServingScheduler):
 
     def prepare_next(self, previous, until, pending):
         """Overlap another Cell's work without publishing a future result."""
-        if hasattr(self, "kernel_replay"):
-            # The experimental grant path owns its own strict lookahead.
-            return
         wake = self.loop.next_at
         if (self._prefix is not None or self._inflight is None or self._closed
                 or wake is None or wake >= until or previous["next_at"] != wake
@@ -327,8 +313,6 @@ class RequestWorker(ServingScheduler):
             self.transport.resume(*reply)
         if prefix is None and self._inflight is None and not self._closed and self.backend.has_work():
             self._request_dispatch()
-        if hasattr(self, "kernel_replay"):
-            self.kernel_replay.limit = limit
         loop.run_before(limit, self._pause)
         wake = loop.next_at
         if private is not None:

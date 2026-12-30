@@ -5,7 +5,7 @@
 | 入口 | 用途 | Cell 配置 |
 |---|---|---|
 | `detail_mode` | 参考仿真 | Uni³Sim dev Two-step，保留原生结构复用 |
-| `fast_mode` | 加速仿真 | 同一 Two-step 后端加上 Fast 优化，支持的 GLM 回放可显式使用逐层模板 |
+| `fast_mode` | 加速仿真 | 同一 Two-step 后端加上 Fast 优化，符合条件的 GLM-5.3 自动使用增量 Decode |
 
 旧整批时间复用、离线 Kernel 查表和单独的 KernelPlan、LUT 模式已从场景配置移除。带这些开关的旧配置会被拒绝。历史实验记录中的旧命令只适用于对应版本。会话状态见 [KV 目录与迁移](engine-kv-decode-table.md)。
 
@@ -15,7 +15,7 @@
 
 `measurement.detail_backends[Cell ID]` 和 `measurement.fast_backends[Cell ID]` 分别记录当前后端的 `commit`、成功批数 `sysprism_batches`、整批兼容回退次数 `legacy_batches` 及原因 `reasons`。两种模式仅对缺少设备实现的普通显存 Gather 调用原 UniSim 公式，单独计入 `detail_gather_predictions`。该计数表示公式求值次数，复用可减少求值。对照精度前应检查两边的整批回退次数，并固定调度器、路由种子、带宽竞争范围和输入。
 
-Fast 在原生复用之外扩展了 GLM 流水线的单步 Decode，支持符合条件的 FP8 和 EP 配置。每个流水段按当前专家路由重新绑定归约，跨星消息仍由 ISLsim 估时。安装后运行 `python -m astermind.common.build_native` 编译本地运行库。切换到 Fast 时省略场景和 Cell 上的 `detail_prediction_method`。
+Fast 在原生复用之外扩展了 GLM 流水线的单步 Decode，支持符合条件的 FP8 和 EP 配置。增量 Decode 命中时各段共享当前批次的专家负载，跨星消息仍由 ISLsim 估时。安装后运行 `python -m astermind.common.build_native` 编译本地运行库。切换到 Fast 时省略场景和 Cell 上的 `detail_prediction_method`。
 
 ### 运行方式
 
@@ -67,7 +67,9 @@ Fast 省略 `detail_prediction_method`。对照组使用 `compute_mode="detail_m
 
 普通 Fast 在运行时判断能否复用。请求级、同一 Cell 内的 DP1 部署满足条件时，可复用结果转换布局，用依赖计数和就绪队列推进执行。跨星算子交给 ISLsim 处理。路由缓存保留当前网络帧中不变的路径和参数，动态带宽仍按当前状态处理。
 
-[GLM-5.3 回放](../experiments/kernel_replay/README.md) 通过启动脚本给当前 Fast 仿真绑定同版本的独立 Uni³Sim 服务，需要固定版本的外部源码。该实验只适用于受支持的 H200、DP1、EP1 布局。在该回放中，三类模板代表 78 层中的 3、57、18 层，按实际顺序累加。Decode 复用静态项，按当前 KV、TopK 和路由更新动态项。加速回放默认每批采样一次，PP 各段共享专家负载。指定 `--expert-scope stage` 可独立采样。完整 78 层的对照保持逐段采样。普通 Fast 场景不会自动启动这个外部服务。
+GLM-5.3 在 H200 上的请求级 Fast 使用 Cell 内增量预测。当前支持同部署、DP1、SP1、关闭 EP、均匀带种子专家路由和 Two-step。首个符合条件的纯 Decode 先走完整模型，用这一批校验代表算子的预测和执行结构。后续同池、同并发、同放置的单 Token Decode 使用当前 KV 长度、TopK 和专家分布重算动态算子。保留 78 层的实际顺序、固定算子价格和首次元数据开销。跨星发送仍等待 ISLsim。Prefill、Mixed、KV 页变动、抢占恢复以及结构不适配时使用原有预测流程。
+
+增量预测每批重新抽样一次，PP 各段共享首段专家负载，可能和 Detail 逐段抽样有偏差。C 采样器不可用时使用同一分布的 Python 实现。查看 `measurement.fast_backends[CellID].glm_decode` 的 `builds`、`hits`、`native_routes`、`python_routes` 和 `fallbacks` 可区分建模、命中、采样及校验失败。未进入候选范围的批次不计入 `fallbacks`。
 
 ## Detail 中一个 Batch 如何得到时间
 

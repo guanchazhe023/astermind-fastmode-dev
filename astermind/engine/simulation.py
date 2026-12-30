@@ -67,19 +67,7 @@ class Simulation:
         cell_init_workers=None,
         preinspect_model=True,
         share_cpu_imports=None,
-        glm_replay=None,
     ):
-        # Scoped to one Fast simulation. Never intercept unrelated Cells or Detail.
-        self.glm_replay = glm_replay
-        if glm_replay is not None and (
-            config.compute_mode != "fast_mode" or config.timeline_granularity != "request"
-            or config.fast_isl_scope != "cell" or cell_factory is not None
-            or any(c.model != "configs/model/glm-5.3.json" or c.hardware_id != "nvidia_h200"
-                   or c.parallel.dp != 1 or c.expert_parallel_enabled or c.parallel.sp != 1
-                   or c.deployment != "colocated" or c.fast_glm_dsa_score is not None
-                   for c in config.cells)
-        ):
-            raise ValueError("GLM replay requires Fast request scheduling on colocated GLM-5.3 H200 DP1 EP1 SP1")
         self.cells = {}
         self._inline_runtime = None
         self.network = self.host = self._physics_lifetime = None
@@ -254,7 +242,7 @@ class Simulation:
         from astermind.engine.compute.deployment import validate_cell_deployment
 
         p = cell.parallel
-        dev = _sysprism_fast(self.config, cell) and self.glm_replay is None
+        dev = _sysprism_fast(self.config, cell)
         method = cell.detail_prediction_method or self.config.executor_compute_mode
         reference = self.config.compute_mode == "detail_mode" and method == "midlayer"
         # Keep Fast's auto scheduler defaults even though the adapter consumes
@@ -277,7 +265,6 @@ class Simulation:
             data_parallel_size=p.dp, sequence_parallel_size=p.sp,
             deployment=cell.deployment, execution_mode=cell.execution_mode,
             sysprism_detail=dev, dev_reference=reference,
-            glm_replay=self.glm_replay is not None,
             compute_mode=("midlayer" if dev else method),
             fast_glm_dsa_score=cell.fast_glm_dsa_score,
             fast_kv_pool_blocks=(cell.fast_kv_pool_blocks

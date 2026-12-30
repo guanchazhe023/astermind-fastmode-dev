@@ -32,7 +32,7 @@ namespaces = false
          "homepage/dist/*.js", "homepage/dist/en/*.html", "homepage/dist/assets/*.png", "homepage/dist/assets/*.jpg"]
 "examples.native" = ["*.json", "offline_config/*.json", "offline_config/*.jsonl"]
 "workloads.main_composite_chat" = ["countries.csv", "gateways.json", "profiles/*.csv", "profiles/*.json"]
-"astermind.engine.compute" = ["SOURCE.json", "scheduler_runtime/*", "upstream/**/*", "upstream/.orbitserve_snapshot.json"]
+"astermind.engine.compute" = ["uniform_moe.c", "SOURCE.json", "scheduler_runtime/*", "upstream/**/*", "upstream/.orbitserve_snapshot.json"]
 "astermind.engine.compute.uni3sim" = ["LICENSE", "configs/**/*", "microbench/**/*", "launch_data/**/*", "src/**/*.c", "src/**/PROVENANCE.md", "src/kernel/hbframe/*.py"]
 "astermind.engine.compute.offline" = ["hardware_profiles.json"]
 "astermind.engine.compute.fast_mode" = ["operators.c"]

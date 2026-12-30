@@ -5,7 +5,7 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
-from . import moe_reuse as moe
+from astermind.engine.compute import moe_reuse as moe
 
 
 def reference(prefix, tokens):
