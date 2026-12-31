@@ -39,7 +39,7 @@ def _project(spec, hw, price, settings):
                                 memory_j=sum(memory.values()), partial_calls=1)
             except (NotImplementedError, ValueError, KeyError, AttributeError, TypeError):
                 pass
-        work = logical_proxy(spec)
+        work = logical_proxy(spec, price)
         if work is not None:
             return work
         if card not in settings.unmapped_dynamic_w:

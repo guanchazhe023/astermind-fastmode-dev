@@ -6,6 +6,46 @@ from unittest.mock import patch
 from astermind.builder.config.energy import EnergyConfig, SatellitePower, Terminal
 from astermind.engine.energy import Ledger, SECOND, active, integrate, solar_w
 from astermind.engine.compute.energy import meter
+from astermind.engine.compute.energy.work import logical_proxy
+from astermind.engine.compute.uni3sim.src.kernel.model_contract import DirectionalBytes
+
+
+class PredictionTraffic(TestCase):
+    def setUp(self):
+        self.spec = NS(variant="gemm", shape=dict(m=1, n=16, k=8),
+                       hardware_id="nvidia_h200", attributes=dict(weight_dtype="fp8"),
+                       launch=None, dtype="bf16")
+        self.rates = meter.pricing._rates(self.spec.hardware_id)
+
+    def test_zero_writeback_and_no_double_count(self):
+        direct = DirectionalBytes(120, 16, 20, 0)
+        price = NS(diagnostics=NS(directional_bytes=direct, memory=(NS(),)))
+        result = logical_proxy(self.spec, price)
+        self.assertNotIn("logical_memory_j", result)
+        self.assertEqual(result["diagnostic_hbm_write_bytes"], 0)
+        self.assertEqual(result["logical_compute_j"], 256 * self.rates["mma_bf16"])
+        expected = 120*self.rates["cg_read_8"] + 16*self.rates["cg_write_8"] + 20*self.rates["hbm_read_delta"]
+        self.assertAlmostEqual(result["memory_j"], expected, delta=1e-20)
+
+    def test_serial_diagnostics_and_incomplete_paths(self):
+        def path(direction, l2, dram):
+            return NS(access_kind=direction, nodes=(NS(resource_role="l2_cache", bytes=l2),
+                                                    NS(resource_role="dram", bytes=dram)))
+        paths = (path("read", 12, 10), path("read", 6, 3), path("write", 7, 2))
+        price = NS(diagnostics=NS(memory=paths))
+        result = logical_proxy(self.spec, price)
+        self.assertEqual(result["diagnostic_l2_read_bytes"], 18)
+        self.assertEqual(result["diagnostic_hbm_read_bytes"], 13)
+        self.assertEqual(result["diagnostic_hbm_write_bytes"], 2)
+        price.diagnostics.memory = paths[:2]
+        fallback = logical_proxy(self.spec, price)
+        self.assertEqual(fallback, logical_proxy(self.spec))
+        self.assertNotIn("memory_j", fallback)
+        self.assertEqual(fallback["logical_compute_j"], result["logical_compute_j"])
+
+    def test_invalid_traffic_rejected(self):
+        with self.assertRaises(ValueError):
+            DirectionalBytes(120, 16, -1, 0)
 
 
 class SatelliteEnergy(TestCase):
@@ -62,6 +102,33 @@ class SatelliteEnergy(TestCase):
                 self.assertEqual(calc.measure(result, {("main",0):"s"})["s"]["compute_j"], expected)
             self.assertEqual(calc_j.call_count, 2)
 
+    def test_tp8_decode_uses_both_native_sources(self):
+        from tests.unit.runtime.test_glm_auto_decode import make
+        token = active.set(NS(cards={"a": "nvidia_h200"}, config=EnergyConfig()))
+        self.addCleanup(active.reset, token)
+        project = meter._project
+        sources = set()
+
+        def check(spec, hw, prediction, settings):
+            terms = project(spec, hw, prediction, settings)
+            if terms.get("diagnostic_memory_calls"):
+                source = "ports" if prediction.diagnostics.directional_bytes else "paths"
+                sources.add((spec.variant, source))
+                self.assertNotIn("logical_memory_j", terms)
+            return terms
+
+        bridge, quote = make(8, 1)
+        with patch.object(meter, "_project", check):
+            first = quote(0)
+            self.assertTrue({("gemm", "ports"), ("dsa_indexer_decode", "ports"),
+                             ("dsa_sparse_decode", "paths"), ("routed_experts", "paths")}
+                            <= sources, sources)
+            second = quote(1)
+        self.assertEqual(bridge.stats["energy"]["fixed_replays"], 1)
+        self.assertEqual(first.energy[0]["calls"], second.energy[0]["calls"])
+        self.assertNotEqual(first.energy[0]["diagnostic_l2_read_bytes"],
+                            second.energy[0]["diagnostic_l2_read_bytes"])
+
     def test_glm_rebinds_all_pipeline_stages(self):
         from tests.unit.runtime.test_glm_auto_decode import make
         token = active.set(NS(cards={"a":"nvidia_h200"}, config=EnergyConfig()))
@@ -75,6 +142,9 @@ class SatelliteEnergy(TestCase):
             self.assertTrue(x.calls and y.calls)
             for sat, terms in x.energy.items():
                 self.assertGreater(terms["calls"], 0)
+                self.assertGreater(terms["diagnostic_memory_calls"], 0)
+                self.assertGreater(terms["diagnostic_l2_read_bytes"], 0)
+                self.assertGreater(terms["diagnostic_hbm_read_bytes"], 0)
                 self.assertEqual(set(terms), set(y.energy[sat]))
                 for key, value in terms.items():
                     self.assertAlmostEqual(value, y.energy[sat][key], delta=1e-10,

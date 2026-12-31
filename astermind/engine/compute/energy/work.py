@@ -1,13 +1,38 @@
-"""Explicit logical proxies where the native program has no resource ledger.
+"""Price uncovered operations, retaining the predictor's own memory traffic."""
+from math import isfinite
 
-These are never added to an already priced kernel. They are reported separately
-from the measured-resource projection. Each weight or KV row is read once here;
-the tensor rate for uncalibrated FP8 is the same card's BF16 rate.
-"""
 from .pricing import _memory_terms, _rates
 
 
-def logical_proxy(spec):
+def _prediction_bytes(prediction):
+    """One authoritative source per call. Never add stage totals to path totals."""
+    diag = getattr(prediction, "diagnostics", None)
+    direct = getattr(diag, "directional_bytes", None)
+    if direct is not None:
+        return direct.l2_read, direct.l2_write, direct.hbm_read, direct.hbm_write
+    paths = getattr(diag, "memory", ())
+    if not paths:
+        return None
+    # The fused expert and sparse attention predictions already concatenate
+    # the service paths of every stage. Sum repeated nodes, not critical times.
+    values = {}
+    for path in paths:
+        if path.access_kind not in ("read", "write"):
+            return None
+        for node in path.nodes:
+            if node.resource_role in ("l2_cache", "dram"):
+                key = node.resource_role, path.access_kind
+                if not isfinite(node.bytes) or node.bytes < 0:
+                    raise ValueError("Invalid memory demand in prediction diagnostics")
+                values[key] = values.get(key, 0) + node.bytes
+    # A missing direction in partial diagnostics is not proof of zero bytes.
+    if len(values) != 4:
+        return None
+    return tuple(values[role, direction] for role in ("l2_cache", "dram")
+                 for direction in ("read", "write"))
+
+
+def logical_proxy(spec, prediction=None):
     s, a, v = spec.shape, spec.attributes, spec.variant
     card = spec.hardware_id
     rates = _rates(card)
@@ -77,6 +102,16 @@ def logical_proxy(spec):
                                       for t,k in zip(q, kv, strict=True))
     else:
         return None
+    # Compute and memory can have different coverage. The existing logical
+    # FLOPs still use the card's BF16 proxy for FP8. Do not charge SMEM twice.
+    compute = flops * rates["mma_fp16" if spec.dtype == "fp16" else "mma_bf16"]
+    traffic = _prediction_bytes(prediction)
+    if traffic is not None:
+        terms = _memory_terms(rates, *traffic, 0)
+        return dict(logical_compute_j=compute, logical_calls=int(bool(flops)),
+                    memory_j=sum(terms.values()), diagnostic_memory_calls=1,
+                    diagnostic_l2_read_bytes=traffic[0], diagnostic_l2_write_bytes=traffic[1],
+                    diagnostic_hbm_read_bytes=traffic[2], diagnostic_hbm_write_bytes=traffic[3])
     terms = _memory_terms(rates, read, write, read, write, 0)
-    return dict(logical_compute_j=flops * rates["mma_fp16" if spec.dtype == "fp16" else "mma_bf16"],
-                logical_memory_j=sum(terms.values()), logical_calls=1)
+    return dict(logical_compute_j=compute, logical_memory_j=sum(terms.values()),
+                logical_calls=1, logical_memory_calls=1)

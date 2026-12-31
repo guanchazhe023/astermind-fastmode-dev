@@ -6831,6 +6831,20 @@ _PIPELINE_DETAIL_READERS = tuple(
 
 
 @dataclass(frozen=True)
+class DirectionalBytes:
+    """Port demand of one prediction when no per-path diagnostics are emitted."""
+
+    l2_read: float
+    l2_write: float
+    hbm_read: float
+    hbm_write: float
+
+    def __post_init__(self):
+        for name, value in vars(self).items():
+            _require_finite(name, value, positive=False)
+
+
+@dataclass(frozen=True)
 class PredictionDiagnostics:
     """Structured explanation emitted by the canonical production predictor."""
 
@@ -6842,8 +6856,11 @@ class PredictionDiagnostics:
     critical_path: Tuple[str, ...]
     support_level: str
     limitations: Tuple[str, ...]
+    directional_bytes: Optional[DirectionalBytes] = field(default=None, compare=False, repr=False)
 
     def __post_init__(self) -> None:
+        if self.directional_bytes is not None and not isinstance(self.directional_bytes, DirectionalBytes):
+            raise TypeError("directional_bytes must be DirectionalBytes or None")
         object.__setattr__(
             self, "compute_time_s",
             _immutable_float_mapping(
