@@ -154,6 +154,13 @@ class SimulationConfig(ComputeModeConfig):
         return data
 
     @property
+    def needs_visible_boundary(self):
+        # A hidden prefix can put the first live transmission in the middle of Decode.
+        return self.output_delivery == "first_then_rest" and any(
+            r.replay and r.replay.onboard and r.response_tokens < r.output_tokens
+            for r in self.requests)
+
+    @property
     def backend(self):
         """Read-only label for the unchanged historical report renderer."""
         return 'runtime_comm'

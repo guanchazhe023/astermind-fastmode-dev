@@ -82,6 +82,7 @@ class RequestDriver:
             from .compute.offline.summary import _CountOnly
             from .simulation import Simulation
             self.group_outputs = (type(sim) is Simulation and sim.config.output_delivery == "first_then_rest"
+                                  and not sim.config.needs_visible_boundary
                                   and type(sim.outputs) is _CountOnly and sim.outputs.discard_rows
                                   and getattr(sim.outputs, "count_only", False) and type(self.host.log) is _CountOnly
                                   and self.host.log.discard_rows and "_output" not in vars(sim))
@@ -92,7 +93,8 @@ class RequestDriver:
                 if policy.shared_bandwidth and getattr(sim.config, "fast_isl_scope", "cell") == "cell":
                     from .compute.fast_mode.cell_isl import CellFrames
                     self.cell_frames = CellFrames(policy, sim.cells)
-                elif not self.sysprism_requests and policy.shared_bandwidth and self.host._integer_keys:
+                elif (not self.sysprism_requests and policy.shared_bandwidth and self.host._integer_keys
+                      and not sim.config.needs_visible_boundary):
                     from .compute.fast_mode.idle_windows import IdleWindows
                     from .compute.fast_mode.wave_windows import WaveWindows
                     self.idle_windows = IdleWindows(policy)

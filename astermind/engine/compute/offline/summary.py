@@ -195,6 +195,7 @@ class FastSummary:
         if overlap_cells and fence is not None:
             simulation.loop.events.count_only = True
             simulation._stream_arrivals = True
+        visible_boundary = simulation.config.needs_visible_boundary
         for key, cell in simulation.cells.items():
             bind(cell, "steps", key + ".steps", step)
             bind(cell, "load_history", key + ".load_history", load)
@@ -203,6 +204,7 @@ class FastSummary:
                 cell.steps.native_step = native_step
                 from astermind.engine.simulation import Simulation
                 if (type(simulation) is Simulation and simulation.config.output_delivery == "first_then_rest"
+                        and not visible_boundary
                         and cell._on_output == simulation._output and not simulation.host.controller
                         and cell.batch_executor._on_batch_complete is None):
                     cell._count_output_only = simulation
@@ -219,6 +221,7 @@ class FastSummary:
                         and type(cell.backend) is VLLMBackend
                         and type(plane) in (VLLM030SchedulerProcess, SessionDataParallel)
                         and simulation.config.output_delivery == "first_then_rest"
+                        and not visible_boundary
                         and not simulation.host.controller and cell._on_output == simulation._output
                         and cell.batch_executor._on_batch_complete is None):
                     if plane.enable_fast_transport() is not False:

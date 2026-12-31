@@ -148,12 +148,18 @@ def admit_request(self, request):
         else:
             self._kv_waiters.setdefault(migration.id, []).append(kv_ready)
     def input_ready():
+        if not self._attempt_current(request.id, attempt):
+            return
         readiness['input'] = True
         self._update_request(request.id, 'input_ready',
             input_ready_ns=nanoseconds(self.loop.now_s), input_ready_ticks=str(self.loop.now_s.ticks))
         ready()
     if not self._attempt_current(request.id, attempt):
         return
+    callback = input_ready
+    if request.replay and request.replay.onboard:
+        def callback():
+            self.onboard.preprocess(self, request, cell_config.id, input_ready)
     self._submit(request.user_device, cell_config.ingress_device, request.input_bytes,
-                 "request_input", request.id, input_ready)
+                 "request_input", request.id, callback)
 
