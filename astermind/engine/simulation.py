@@ -183,6 +183,8 @@ class Simulation:
                 self._replay_children.setdefault(req.replay.after_request, []).append(req)
         self._request_transfers = {}
         self._failed_cells = set()
+        from .onboard import OnboardQueues
+        self.onboard = OnboardQueues()
         self._transport_serial = 0
         self._received_chunks = {r.id: set() for r in config.requests}
         self._cell_configs = {c.id: c for c in config.cells}
@@ -542,16 +544,22 @@ class Simulation:
             self.outputs.append(asdict(output))
         request = self.requests[output.request_id]
         if self.config.output_delivery == "first_then_rest":
-            if output.token_start == 0:
+            first = self._first_stream_token(request)
+            if output.token_start <= first < output.token_start + output.token_count:
                 self._send_output(request, CellTokenOutput(
-                    output.cell_id, request.id, 0, 1, output.produced_time_s,
-                    request.output_tokens == 1,
+                    output.cell_id, request.id, first, 1, output.produced_time_s,
+                    first + 1 == request.output_tokens,
                 ))
             return
         self._send_output(request, output)
 
+    @staticmethod
+    def _first_stream_token(request):
+        if request.replay and request.replay.onboard:
+            return request.output_tokens - request.response_tokens
+        return 0
+
     def _send_output(self, request, output):
-        c = self._cell_configs[output.cell_id]
         # Only a visible suffix traverses the downlink. Keep generated token
         # counts unchanged in compute traces and session histories.
         hidden = request.output_tokens - request.response_tokens
@@ -562,6 +570,14 @@ class Simulation:
                 return
             output = CellTokenOutput(output.cell_id, request.id, start - hidden, end - start,
                                      output.produced_time_s, output.is_final)
+
+        if request.replay and request.replay.onboard:
+            self.onboard.detokenize(self, request, output)
+        else:
+            self._transmit_output(request, output)
+
+    def _transmit_output(self, request, output):
+        c = self._cell_configs[output.cell_id]
 
         def received():
             state = self.state[request.id]
@@ -630,9 +646,10 @@ class Simulation:
             self._output(CellTokenOutput(completion.cell_id, request.id, 0, completion.generated_tokens,
                                          completion.completion_time_s, True))
         elif (getattr(self.config, "output_delivery", None) == "first_then_rest"
-              and (request := self.requests[completion.request_id]).output_tokens > 1):
+              and (request := self.requests[completion.request_id]).output_tokens > 1
+              and (tail := self._first_stream_token(request) + 1) < request.output_tokens):
             self._send_output(request, CellTokenOutput(
-                completion.cell_id, request.id, 1, request.output_tokens - 1,
+                completion.cell_id, request.id, tail, request.output_tokens - tail,
                 completion.completion_time_s, True,
             ))
         self._finish(completion.request_id)

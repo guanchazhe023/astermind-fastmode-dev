@@ -2,7 +2,8 @@
 import math
 from pathlib import Path
 
-from astermind.workload.loader import load_workload_bundle
+from astermind.workload import PAYLOAD_FORMAT, Payload, load_workload_bundle
+from .config.onboard import OnboardProfile
 from .config.requests import Request, ReplayAccess
 from .request_batch import seconds_ns
 
@@ -15,7 +16,7 @@ def distance_km(region, gateway):
 
 
 def bundle_requests(bundle, *, access_mode=None, gateway_by_region=None,
-                    devices=None, speed_km_s=200000):
+                    devices=None, speed_km_s=200000, onboard_processing=None):
     """Keep absolute and completion-relative triggers distinct from KV dependencies.
 
     Explicit gateway overrides win, then the gateway supplied by the row.
@@ -33,7 +34,15 @@ def bundle_requests(bundle, *, access_mode=None, gateway_by_region=None,
     visible = getattr(bundle, "manifest", {}).get("visible_tail_tokens")
     # Per-call visible suffixes are in the hashed summary. Keep the original
     # exact request schema and support the older constant suffix as fallback.
-    features = (getattr(bundle, "summary", None) or {}).get("request_features", {})
+    summary = getattr(bundle, "summary", None) or {}
+    features = summary.get("request_features", {})
+    profile = None
+    if "payload_format" in summary:
+        if summary["payload_format"] != PAYLOAD_FORMAT or summary.get("upload_scope") != "new_turn":
+            raise ValueError("unsupported workload payload format or scope")
+        profile = OnboardProfile.model_validate({} if onboard_processing is None else onboard_processing)
+    elif onboard_processing is not None:
+        raise ValueError("convert the legacy bundle with python -m astermind.workload.convert_payload first")
     contexts = {(r["session_id"], r["turn_index"]): r["request_id"]
                 for r in rows if r["session_id"] is not None}
     result = []
@@ -63,7 +72,12 @@ def bundle_requests(bundle, *, access_mode=None, gateway_by_region=None,
         response = info.get("visible_output_tokens", visible)
         if "visible_output_tokens" in info and not 1 <= response <= r["output_tokens"]:
             raise ValueError(f"invalid visible token count for {r['request_id']}")
-        replay = ReplayAccess(user_region_id=region, gateway_id=gateway, ground_delay_ns=delay,
+        work = None
+        if profile is not None:
+            if "payload" not in info:
+                raise ValueError(f"missing payload for {r['request_id']}")
+            work = profile.compile(Payload.model_validate(info["payload"]), r["new_user_tokens"])
+        replay = ReplayAccess(onboard=work, user_region_id=region, gateway_id=gateway, ground_delay_ns=delay,
                               after_request=dep, gap_ns=seconds_ns(r["inter_turn_gap_s"]) if dep else 0,
                               history_limit=r["context_tokens_before_turn"], output_bytes=r["output_bytes"],
                               visible_tail_tokens=response)

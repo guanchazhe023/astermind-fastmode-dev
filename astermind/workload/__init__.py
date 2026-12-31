@@ -2,7 +2,10 @@
 from astermind.workload.contract import WORKLOAD_BUNDLE_SCHEMA, CAUSAL_BUNDLE_SCHEMA, CAUSAL_SESSION_REQUEST_KEYS, BUNDLE_FILES, BUNDLE_SCHEMA, CANONICALIZATION, GATEWAY_KEYS, REGION_KEYS, SESSION_REQUEST_KEYS, TIMEBIN_FIELDS, GatewaySpec, RegionSpec, TokenDistribution, WorkloadBundleRef, WorkloadGenerationResult, bundle_hash, canonical_json_bytes, sha256_bytes
 from astermind.workload.loader import load_workload_bundle, materialize_workload_bundle
 
+from .payload import FORMAT as PAYLOAD_FORMAT, Payload
+
 __all__ = [
+    "PAYLOAD_FORMAT", "Payload",
     "WORKLOAD_BUNDLE_SCHEMA",
     "CAUSAL_BUNDLE_SCHEMA", "CAUSAL_SESSION_REQUEST_KEYS",
     "BUNDLE_FILES", "BUNDLE_SCHEMA", "CANONICALIZATION",

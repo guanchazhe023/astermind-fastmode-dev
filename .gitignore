@@ -38,6 +38,7 @@ __pycache__/
 !/doc/fast-runtime-plan.md
 !/doc/fast-decode-validation.md
 !/doc/engine-kv-decode-table.md
+!/doc/onboard-payload.md
 /viz/homepage/dist/assets/AsterMind-V1-Tech-Report.pdf
 /[Dd][Oo][Cc][Ss]/
 /[Tt][Ee][Mm][Pp]/

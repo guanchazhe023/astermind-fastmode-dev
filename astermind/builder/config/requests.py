@@ -3,6 +3,7 @@ from typing import Literal
 from pydantic import model_validator
 from astermind.common.contracts import Contract, Identifier, Nanoseconds
 from .deployment import Positive
+from .onboard import OnboardWork
 
 class ReplayAccess(Contract):
     """Optional access and release data on a native request imported from a bundle."""
@@ -14,6 +15,7 @@ class ReplayAccess(Contract):
     history_limit: Nanoseconds
     output_bytes: Nanoseconds
     visible_tail_tokens: Positive | None = None
+    onboard: OnboardWork | None = None
 
 
 class Request(Contract):
@@ -39,6 +41,11 @@ class Request(Contract):
 
     @model_validator(mode="after")
     def validate_history(self):
+        if self.replay and self.replay.onboard:
+            payload = self.replay.onboard.payload
+            if self.input_bytes != payload.input_bytes or self.replay.output_bytes != payload.text_output_bytes:
+                raise ValueError("request bytes disagree with physical payload")
+            payload.text_tokens(self.input_tokens - self.replay.history_limit)
         if self.prefix_hit_tokens > self.input_tokens:
             raise ValueError("prefix hit exceeds prompt")
         if (self.context_id or self.parent_context_id) and not self.session_id:
