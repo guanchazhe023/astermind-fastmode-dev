@@ -145,6 +145,11 @@ class Simulation:
             for p in c.placements
         )
         from astermind.engine.compute.batch_executor import RuntimeBatchExecutor
+        from .energy import Ledger
+        supported = ("nvidia_a800", "nvidia_h200")
+        self.host.energy_enabled = config.energy.enabled and any(
+            cell.hardware_id in supported for cell in config.cells)
+        self.energy = Ledger(self) if self.host.energy_enabled else None
         self.executor = CellTransferExecutor(self.loop, self.network)
         self.executors = {
             cell.id: RuntimeBatchExecutor(cell.id, self.loop, self.network.communication_policy,
@@ -420,7 +425,11 @@ class Simulation:
         from astermind.engine.clock import TICKS_PER_SECOND
         now = self.loop.now_s.ticks
         result = {}
+        if self.energy is not None:
+            result.update(self.energy.cells(now))
         for key, cell in self.cells.items():
+            if key in result:
+                continue
             power = self.config.cell_power.get(key)
             if power is None or not hasattr(cell, "active_ticks"):
                 result[key] = dict(energy_j=None, model="not_evaluated")
@@ -710,6 +719,14 @@ class Simulation:
         return {key: backends} if backends else {}
 
     def run(self, *, drain=False):
+        from .energy import active
+        token = active.set(self.energy)
+        try:
+            return self._run(drain=drain)
+        finally:
+            active.reset(token)
+
+    def _run(self, *, drain=False):
         """Drain a finite Fast workload, keeping the topology end as a hard safety limit."""
         from astermind.engine.cell_events import ARRIVAL
 
@@ -814,6 +831,7 @@ class Simulation:
             "migrations": self.migrations.records,
             "session_kv": self.kv_view(),
             "cell_energy": self.energy_view(),
+            **(self.energy.report(self.loop.now_s.ticks) if self.energy is not None else {}),
             "network": self.network.snapshot(),
             "event_log": self.loop.events,
             "environment": self.topology.environment_report,

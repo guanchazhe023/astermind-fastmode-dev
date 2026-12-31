@@ -449,6 +449,14 @@ def predict_block_fp8_gemm(kernel: KernelSpec, hardware, *, upper=False) -> Kern
         worker = str(sm)
         worker_end[worker] = max(worker_end[worker], end)
     pipeline = PipelineDiagnostics(total_ns*1e-9,0.,worker_end,{},(),tuple(tasks))
+    # Reuse the actual port demands, including any cache replay and fused
+    # quantizer. Each stage's DRAM total includes its full L2 stores.
+    from astermind.engine.compute.uni3sim.src.kernel.model_contract import DirectionalBytes
+    stages = (demand,) if quantizer is None else (quantizer, demand)
+    stores = sum(stage["l2_write"] for stage in stages)
+    traffic = DirectionalBytes(
+        l2_read=sum(stage["l2_read"] for stage in stages), l2_write=stores,
+        hbm_read=sum(stage["dram"] for stage in stages) - stores, hbm_write=stores)
     diagnostics = PredictionDiagnostics({},(),(),(),pipeline,(), 'partial',(
         'source_persistent_CTA_to_SM_round_robin_assignment',
         'block_fp8_clustered_payload_multicast_with_per_CTA_scale_reads',
@@ -456,7 +464,8 @@ def predict_block_fp8_gemm(kernel: KernelSpec, hardware, *, upper=False) -> Kern
         *(('scale_CTA_residency_from_compiled_dense_BF16_E4M3_template',
            'launched_provider_and_register_count_at_runtime_unobserved') if scale_ns else ()),
         'allocated_phase_envelopes_include_unpartitioned_launch_floor_and_TMA_fill_shell',
-        'conditional_phase_allocation_not_pure_body_or_complete_SM_activity'))
+        'conditional_phase_allocation_not_pure_body_or_complete_SM_activity'),
+        directional_bytes=traffic)
     return KernelCost(
         t_total_s=total_ns * 1e-9,
         t_per_group=per_group_s,

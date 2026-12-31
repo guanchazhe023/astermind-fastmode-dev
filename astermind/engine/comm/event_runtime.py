@@ -117,6 +117,16 @@ class RuntimeCommunication(CommunicationRouting):
         for identity,f in tuple(self.active.items()):
             rate=self.rates.get(identity,0.)
             sent=min(f['remaining'],rate*dt);f['remaining']-=sent;f['sent']+=sent
+            if sent and f["task"] != "probe":
+                from ..energy import active
+                meter = active.get()
+                if meter is not None:
+                    meter.service(f["budget"]["path"], self.last_time.ticks, now.ticks)
+                    capture = getattr(self, "energy_capture", None)
+                    if capture and capture[0] == f["task"]:
+                        _, origin, intervals = capture
+                        intervals.append((tuple(f["budget"]["path"]),
+                                          self.last_time.ticks - origin, now.ticks - origin))
             if sent and self.policy.trace_service and self._discard_trace():
                 self.trace.count += 1
             elif sent and self.policy.trace_service:

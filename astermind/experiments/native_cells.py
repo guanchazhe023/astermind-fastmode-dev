@@ -47,6 +47,12 @@ def run_native_cell_manifest(args):
                 "audit",
             )
         }
+        if "satellite_energy" in result:
+            payload["cell_energy"] = result["cell_energy"]
+            payload["satellite_energy"] = {
+                name: {k: v for k, v in row.items() if not k.startswith("intervals_")}
+                for name, row in result["satellite_energy"].items()
+            }
         payload["artifacts"] = {"native_result": str(complete.resolve())}
     encoded = (
         json.dumps(

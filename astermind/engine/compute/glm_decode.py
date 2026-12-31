@@ -35,15 +35,15 @@ def eligible(ctx, cfg, schedule, step):
                 for r in schedule.requests))
 
 
-def _histogram(ctx, schedule, tp, stats):
-    # Share the current first TP group's draw, not the previous batch's load.
+def _histogram(ctx, schedule, tp, stats, first_rank=0):
+    # In the native trace each pipeline stage seeds its own TP group.
     route = ctx.runtime_inputs.expert_routing
     width = len(schedule.requests)
     group = ri._shared_routing_group_id(
         step_id=schedule.step_id, layer_index=3, tokens=width, num_experts=256, topk=8,
         model_config_sha256=ctx.model.expert_routing_assumption_semantics_sha256,
         pool_name=schedule.pool_name, tensor_parallel_size=tp, expert_parallel_size=1,
-        expert_rank_group=(0,), expert_placement_strategy="linear")
+        expert_rank_group=(first_rank,), expert_placement_strategy="linear")
     args = dict(source_id=route.source_id, root_seed=route.root_seed,
                 moe_invocation_id=group, distribution=route.distribution)
     prefix = ri._seeded_routing_prefix(width, 256, 8, **args)
@@ -52,9 +52,9 @@ def _histogram(ctx, schedule, tp, stats):
     except (OSError, RuntimeError):
         counts = None
     if counts is None:
-        stats["python_routes"] += 1
+        stats["python_routes"] += int(first_rank == 0)
         return ri.seeded_expert_token_counts(width, 256, 8, **args)
-    stats["native_routes"] += 1
+    stats["native_routes"] += int(first_rank == 0)
     return counts
 
 
@@ -76,10 +76,12 @@ class DecodePlan:
         self.hw = ctx.hardware_by_id[cfg.hardware_id]
         self.stats = stats
         self.attention = {}
+        self.energy_inputs = {}
+        self.energy_template = None
         self.cache = ExpertCache()
         self.preparation = PredictionPreparation()
         ports = {}
-        self.expert = None
+        self.experts = {}
         prices = result.predictions
         # The three layer types are dense/full, MoE/full and MoE/shared.
         # Keep first-use metadata separate, including at each PP boundary.
@@ -94,19 +96,19 @@ class DecodePlan:
                 self.attention.setdefault(key, spec)
                 ports[call.call_id] = key
             elif spec.variant == "routed_experts":
-                if call.rank == 0 and self.expert is None:
+                first = call.rank - call.rank % self.tp
+                if first not in self.experts:
                     if not kp._bound_fp8_source_call(call):
                         raise ValueError("unbound expert")
-                    self.expert = call
-                    self.expert_s = prices[call.call_id].t_total_s
-                    self.overlap = _overlap(call, prices, self.hw)
-                ports[call.call_id] = "expert"
-        if self.expert is None or not self.attention:
+                    self.experts[first] = call, _overlap(call, prices, self.hw)
+                ports[call.call_id] = ("expert", first)
+        if not self.experts or not self.attention:
             raise ValueError("incomplete GLM plan")
         initial = self._prices(ctx, schedule, check=True)
         for name, role in ports.items():
-            if role != "expert" and abs(initial[role] - prices[name].t_total_s) > 1e-14:
-                raise ValueError("attention contract differs")
+            if abs(initial[role] - prices[name].t_total_s) > 1e-14:
+                raise ValueError("stage prediction contract differs")
+        self.energy_roles = ports
         self.calls = timed.calls
         if timed.native:
             # One satellite. Retain the ordered critical chain, including TP
@@ -120,7 +122,7 @@ class DecodePlan:
                         raise ValueError("non-additive interval")
                     chain.append(ports.get(iv.call_id, float(value)))
                     end = iv.start_time_s
-            if end or chain.count("expert") != 75:
+            if end or sum(chain.count(("expert", rank)) for rank in self.experts) != 75:
                 raise ValueError("unsupported critical chain")
             self.chain = tuple(reversed(chain))
         else:
@@ -148,31 +150,35 @@ class DecodePlan:
             if "selected_kv_lens" in attrs:
                 attrs["selected_kv_lens"] = selected
             shape = dict(spec.shape, kv_len=max(kv), topk=max(selected))
-            prices[role] = self._predict(replace(spec, shape=shape, attributes=attrs)).t_total_s
-        counts = _histogram(ctx, schedule, self.tp, self.stats)
-        call = self.expert
-        spec = call.kernel_spec
-        if check and tuple(spec.attributes["tokens_per_expert"]) != counts:
-            raise ValueError("expert draw differs")
-        attrs = dict(spec.attributes, tokens_per_expert=counts, local_tokens_per_expert=counts)
-        current = SimpleNamespace(kernel_spec=replace(spec, attributes=attrs),
-                                  source_launches=call.source_launches, call_id=call.call_id)
-        prices["expert"] = kp._predict_bound_fp8_source_call(
-            current, lambda spec: self.cache.predict(spec, self._predict),
-            shared_expert_quantizer_in_flight=self.overlap).t_total_s
-        if check and abs(prices["expert"] - self.expert_s) > 1e-14:
-            raise ValueError("expert price differs")
+            bound = replace(spec, shape=shape, attributes=attrs)
+            price = self._predict(bound)
+            self.energy_inputs[role] = bound, price
+            prices[role] = price.t_total_s
+        for first, (call, overlap) in self.experts.items():
+            counts = _histogram(ctx, schedule, self.tp, self.stats, first)
+            spec = call.kernel_spec
+            if check and tuple(spec.attributes["tokens_per_expert"]) != counts:
+                raise ValueError("expert draw differs")
+            attrs = dict(spec.attributes, tokens_per_expert=counts, local_tokens_per_expert=counts)
+            current = SimpleNamespace(kernel_spec=replace(spec, attributes=attrs),
+                                      source_launches=call.source_launches, call_id=call.call_id)
+            expert_price = kp._predict_bound_fp8_source_call(
+                current, lambda spec: self.cache.predict(spec, self._predict),
+                shared_expert_quantizer_in_flight=overlap)
+            self.energy_inputs["expert", first] = current.kernel_spec, expert_price
+            prices["expert", first] = expert_price.t_total_s
         return prices
 
     def predict(self, ctx, schedule):
         current = self._prices(ctx, schedule)
+        energy = self.energy_template[0].bind(self) if self.energy_template else None
         if self.chain is not None:
             total = 0.0
             for part in self.chain:
                 total += part if isinstance(part, float) else current[part]
-            return RequestPlan({}, (), None, {"duration": total})
+            return RequestPlan({}, (), None, {"duration": total}, energy=energy)
         updates = {role: ticks(value) for role, value in current.items()}
         prices = self.prices.copy()
         for i, role in self.slots:
             prices[i] = updates[role]
-        return RequestPlan(self.calls, _Run(self.layout, prices), None, {})
+        return RequestPlan(self.calls, _Run(self.layout, prices), None, {}, energy=energy)

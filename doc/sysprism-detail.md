@@ -4,7 +4,7 @@
 
 `measurement.detail_backends[Cell ID]` 和 `measurement.fast_backends[Cell ID]` 分别记录当前后端的 `commit`、成功批数 `sysprism_batches`、整批兼容回退次数 `legacy_batches` 及原因 `reasons`。两种模式仅对缺少设备实现的普通显存 Gather 调用原 UniSim 公式，单独计入 `detail_gather_predictions`。该计数表示公式求值次数，复用可减少求值。对照精度前应检查两边的整批回退次数，并固定调度器、路由种子、带宽竞争范围和输入。
 
-Fast 在原生复用之外扩展了 GLM 流水线的单步 Decode，支持符合条件的 FP8 和 EP 配置。增量 Decode 命中时各段共享当前批次的专家负载，跨星消息仍由 ISLsim 估时。安装后运行 `python -m astermind.common.build_native` 编译本地运行库。切换到 Fast 时省略场景和 Cell 上的 `detail_prediction_method`。
+Fast 在原生复用之外扩展了 GLM-5.3 在 H200 上的非 EP 单步 Decode。命中时按每个 PP 阶段的 TP 组重算当前批次的专家负载，同时更新 KV、时间与[能耗](satellite-energy.md)，跨星消息仍由 ISLsim 估时。安装后运行 `python -m astermind.common.build_native` 编译本地运行库。切换到 Fast 时省略场景和 Cell 上的 `detail_prediction_method`。
 
 ## 运行方式
 

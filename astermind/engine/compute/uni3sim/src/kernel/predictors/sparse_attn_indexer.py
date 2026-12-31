@@ -1355,7 +1355,7 @@ def _prepared_dsa_launches(kernel, hardware):
 
 def _prepared_dsa_two_step(kernel, hardware):
     """One device submission per pinned source launch on the caller stream."""
-    from astermind.engine.compute.uni3sim.src.kernel.model_contract import PredictionDiagnostics
+    from astermind.engine.compute.uni3sim.src.kernel.model_contract import DirectionalBytes, PredictionDiagnostics
     launches = _prepared_dsa_launches(kernel, hardware)
     work = (dsa_decode_source_stage_work(kernel, hardware, launches=launches) if kernel.variant == "dsa_indexer_decode"
         else dsa_prefill_source_stage_work(kernel, hardware, launches=launches))
@@ -1380,12 +1380,16 @@ def _prepared_dsa_two_step(kernel, hardware):
         if item not in ("compiler_instruction_issue_and_launch_latency_not_replayed",
                         "serial_source_stage_LRU_envelope_not_native_pipeline_overlap",
                         "logical_role_traffic_with_full_score_backing_not_measured_dram"))
+    # Preserve the shared LRU result across stages, including zero writeback.
+    traffic = DirectionalBytes(**{
+        port: sum(stage["memory_traffic"][port + "_bytes"] for stage in work["stages"])
+        for port in ("l2_read", "l2_write", "hbm_read", "hbm_write")})
     diagnostics = PredictionDiagnostics({}, (), (), (), None, tuple(groups), "partial", limits + (
         "prepared_source_launches_with_LRU_stage_bodies",
         "active_SM_upper_bound_from_launched_CTAs_not_observed_occupancy",
         "SM90_logits_TMA_WGMMA_head_reduction_persistent_CTA_pipeline",
         "padded_decode_page_zero_reloads_not_resolved_in_LRU",
-        "topk_instruction_issue_and_residency_unbound"))
+        "topk_instruction_issue_and_residency_unbound"), directional_bytes=traffic)
     return KernelCost(sum(groups.values()), groups, dispatch_sum,
         max(groups, key=groups.__getitem__), {}, diagnostics)
 

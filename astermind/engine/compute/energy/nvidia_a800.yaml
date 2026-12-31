@@ -1,0 +1,419 @@
+# Opt-in A800 energy. Composite Add+RMSNorm services already include memory.
+# Pair .cg 8 MiB paths only with incremental HBM terms.
+schema_version: 1
+hardware_id: nvidia_a800
+source:
+  board: NVIDIA A800-SXM4-80GB
+  driver: 575.57.08
+  date_server_local: '2026-12-21'
+  rounds: 5
+  window_seconds: 2.5
+  aggregation: median_of_per_round_values
+  baseline_rule: per_round_mean_of_bracketing_context_idle_W
+  raw_csv_sha256: 2d61f7176f13ea4cacf542b94f600793c1431f2f2ab18f6ae7c611200f4ccb6b
+  code_sha256:
+    bench.cu: 953815945abd4aed725ba20be9666c8faa1ed9629aaac478a3e6bee5e4819e3a
+    cases.py: 6de281804859fd2d8792d6e6f2c707de17c5265d584b698fdf57a7ed711a2fd2
+    run.py: 3259e14afaf12570be5b75db197a26eca52a375c01b20ccfcab54646ecba9e09
+    analyze.py: 2d91945ea54f1500306913662eeac3729e9eced049c54608fb57d027fe0d7328
+accounting:
+  automatically_apply: false
+  candidate: Matching unit and scope required. Includes residual benchmark overhead.
+  reference_only: Do not add a composite or full-path value to its components.
+  review: Not for default use. Inspect flags and rerun before adoption.
+  baseline: W per GPU with benchmark context. Charge once over elapsed wall time.
+  thresholds:
+    spread_percent_above: 15
+    baseline_drift_percent_above: 10
+  note: Role is a routing hint only. A null role does not imply zero energy.
+baseline:
+  unit: W
+  median: 66.21426113
+  minimum: 64.86187319
+  maximum: 66.39703857
+  cv_percent: 0.9888
+  spread_percent: 2.3185
+  status: baseline
+  scope: whole_device_total
+  role: null
+measurements:
+  mma_bf16:
+    unit: pJ/FLOP
+    median: 1.02765101
+    minimum: 1.01094196
+    maximum: 1.0573058
+    cv_percent: 1.7301
+    spread_percent: 4.5116
+    status: candidate
+    scope: register_loop_with_overhead
+    role: compute_tensor
+  mma_fp16:
+    unit: pJ/FLOP
+    median: 1.07804892
+    minimum: 1.06628353
+    maximum: 1.10476585
+    cv_percent: 1.3871
+    spread_percent: 3.5696
+    status: candidate
+    scope: register_loop_with_overhead
+    role: compute_tensor
+  smem_read:
+    unit: pJ/B
+    median: 10.49146232
+    minimum: 9.9598647
+    maximum: 10.63295232
+    cv_percent: 2.4812
+    spread_percent: 6.4156
+    status: candidate
+    scope: read_path
+    role: smem
+  smem_write:
+    unit: pJ/B
+    median: 9.45222037
+    minimum: 9.42437776
+    maximum: 9.52693761
+    cv_percent: 0.4382
+    spread_percent: 1.085
+    status: candidate
+    scope: write_path
+    role: smem
+  cg_read_8:
+    unit: pJ/B
+    median: 49.51960537
+    minimum: 49.38339246
+    maximum: 49.78115408
+    cv_percent: 0.328
+    spread_percent: 0.8032
+    status: reference_only
+    scope: cg_read_path
+    role: l2_cache
+  cg_write_8:
+    unit: pJ/B
+    median: 65.57395783
+    minimum: 64.89833806
+    maximum: 68.25423313
+    cv_percent: 1.9543
+    spread_percent: 5.1177
+    status: reference_only
+    scope: cg_write_path
+    role: l2_cache
+  hbm_read_delta:
+    unit: pJ/B
+    median: 72.211538
+    minimum: 72.05074429
+    maximum: 72.43912751
+    cv_percent: 0.1982
+    spread_percent: 0.5378
+    status: candidate
+    scope: paired_path_contrast
+    role: dram
+    subtract_in_each_round:
+    - cg_read_512
+    - cg_read_8
+  hbm_write_delta:
+    unit: pJ/B
+    median: 63.47461144
+    minimum: 61.91508296
+    maximum: 64.96409482
+    cv_percent: 2.0906
+    spread_percent: 4.8035
+    status: candidate
+    scope: paired_path_contrast
+    role: dram
+    subtract_in_each_round:
+    - cg_write_512
+    - cg_write_8
+  ffma:
+    unit: pJ/FLOP
+    median: 12.55142641
+    minimum: 11.9289351
+    maximum: 12.6406542
+    cv_percent: 2.2966
+    spread_percent: 5.6704
+    status: candidate
+    scope: register_loop_with_overhead
+    role: compute_fma
+  fmul:
+    unit: pJ/FLOP
+    median: 17.41936285
+    minimum: 17.23083225
+    maximum: 17.60694004
+    cv_percent: 0.8795
+    spread_percent: 2.1591
+    status: candidate
+    scope: register_loop_with_overhead
+    role: compute_fma
+  rsqrt:
+    unit: pJ/op
+    median: 21.57570771
+    minimum: 20.89859961
+    maximum: 22.27439255
+    cv_percent: 2.3118
+    spread_percent: 6.3766
+    status: candidate
+    scope: register_loop_with_overhead
+    role: compute_sfu
+  ex2:
+    unit: pJ/op
+    median: 24.05237208
+    minimum: 21.67897078
+    maximum: 24.37827114
+    cv_percent: 4.7695
+    spread_percent: 11.2226
+    status: candidate
+    scope: register_loop_with_overhead
+    role: compute_sfu
+  prmt_b32_bf16_expand:
+    unit: pJ/op
+    median: 33.25645477
+    minimum: 31.79528443
+    maximum: 33.84912479
+    cv_percent: 2.356
+    spread_percent: 6.1758
+    status: reference_only
+    scope: register_loop_with_overhead
+    role: compute_alu
+  block_reduce_first_1024:
+    unit: pJ/CTA_round
+    median: 339779.79743906
+    minimum: 337060.7387402
+    maximum: 353626.89262654
+    cv_percent: 2.0863
+    spread_percent: 4.8756
+    status: reference_only
+    scope: repeated_reduction_proxy
+    role: compute_reduction
+  silu_scalar_round:
+    unit: pJ/CTA_round
+    median: 307048.71761629
+    minimum: 291106.39772231
+    maximum: 310270.12534102
+    cv_percent: 2.5125
+    spread_percent: 6.2413
+    status: reference_only
+    scope: dependent_service
+    role: compute_vector
+  bf16_add_square_first_320_block1024:
+    unit: pJ/CTA_round
+    median: 4017570.35990057
+    minimum: 3940242.61823029
+    maximum: 4093139.13357917
+    cv_percent: 1.4012
+    spread_percent: 3.8057
+    status: reference_only
+    scope: includes_memory
+    role: compute_vector
+  bf16_scale_multiply_first_320_block1024:
+    unit: pJ/CTA_round
+    median: 3937201.35825025
+    minimum: 3849185.05223846
+    maximum: 4023839.43863812
+    cv_percent: 1.8688
+    spread_percent: 4.436
+    status: reference_only
+    scope: includes_memory
+    role: compute_vector
+  fadd:
+    unit: pJ/FLOP
+    median: 20.0535888
+    minimum: 19.87123524
+    maximum: 20.25615768
+    cv_percent: 0.7234
+    spread_percent: 1.9195
+    status: candidate
+    scope: register_loop_with_overhead
+    role: compute_fma
+  fp16x2:
+    unit: pJ/FLOP
+    median: 5.52634797
+    minimum: 5.47209724
+    maximum: 5.58684197
+    cv_percent: 0.865
+    spread_percent: 2.0763
+    status: candidate
+    scope: register_loop_with_overhead
+    role: null
+  bf16x2:
+    unit: pJ/FLOP
+    median: 4.95263464
+    minimum: 4.91759301
+    maximum: 4.98018859
+    cv_percent: 0.5684
+    spread_percent: 1.2639
+    status: candidate
+    scope: register_loop_with_overhead
+    role: null
+  iadd:
+    unit: pJ/op
+    median: 19.12053623
+    minimum: 18.06926472
+    maximum: 19.19229176
+    cv_percent: 2.5861
+    spread_percent: 5.8734
+    status: candidate
+    scope: register_loop_with_overhead
+    role: compute_alu
+  imad:
+    unit: pJ/op
+    median: 24.85057983
+    minimum: 24.6442317
+    maximum: 25.41083378
+    cv_percent: 1.1895
+    spread_percent: 3.0848
+    status: candidate
+    scope: register_loop_with_overhead
+    role: compute_alu
+  cast_f32_bf16:
+    unit: pJ/op
+    median: 40.33744837
+    minimum: 39.79219173
+    maximum: 40.65389823
+    cv_percent: 0.8444
+    spread_percent: 2.1362
+    status: reference_only
+    scope: register_loop_with_overhead
+    role: null
+  fmax:
+    unit: pJ/op
+    median: 20.71229898
+    minimum: 20.13628375
+    maximum: 21.54040336
+    cv_percent: 3.0379
+    spread_percent: 6.7792
+    status: candidate
+    scope: register_loop_with_overhead
+    role: null
+  exp:
+    unit: pJ/op
+    median: 39.24923582
+    minimum: 39.09194583
+    maximum: 39.7897197
+    cv_percent: 0.7117
+    spread_percent: 1.7778
+    status: reference_only
+    scope: register_loop_with_overhead
+    role: null
+  rcp:
+    unit: pJ/op
+    median: 32.36243757
+    minimum: 32.16438104
+    maximum: 32.89450942
+    cv_percent: 0.9125
+    spread_percent: 2.2561
+    status: candidate
+    scope: register_loop_with_overhead
+    role: compute_sfu
+  lg2:
+    unit: pJ/op
+    median: 26.60264294
+    minimum: 26.20579201
+    maximum: 27.50114224
+    cv_percent: 1.857
+    spread_percent: 4.8693
+    status: reference_only
+    scope: register_loop_with_overhead
+    role: compute_sfu
+  sin:
+    unit: pJ/op
+    median: 40.48743411
+    minimum: 37.05949457
+    maximum: 41.35574741
+    cv_percent: 4.1879
+    spread_percent: 10.6113
+    status: candidate
+    scope: register_loop_with_overhead
+    role: compute_sfu
+  cos:
+    unit: pJ/op
+    median: 31.13474603
+    minimum: 30.44169933
+    maximum: 32.09811485
+    cv_percent: 2.0467
+    spread_percent: 5.3202
+    status: candidate
+    scope: register_loop_with_overhead
+    role: compute_sfu
+  l1_read:
+    unit: pJ/B
+    median: 11.85886936
+    minimum: 11.77846224
+    maximum: 11.9154762
+    cv_percent: 0.4677
+    spread_percent: 1.1554
+    status: candidate
+    scope: ca_hot_path
+    role: l1_cache
+  cg_read_512:
+    unit: pJ/B
+    median: 121.68568872
+    minimum: 121.57034966
+    maximum: 122.12399863
+    cv_percent: 0.1957
+    spread_percent: 0.455
+    status: reference_only
+    scope: cg_read_path
+    role: null
+  cg_write_512:
+    unit: pJ/B
+    median: 130.16931609
+    minimum: 128.29428303
+    maximum: 130.91574282
+    cv_percent: 0.9423
+    spread_percent: 2.0139
+    status: reference_only
+    scope: cg_write_path
+    role: null
+  atomic8:
+    unit: pJ/op
+    median: 3167.12731046
+    minimum: 2526.13536143
+    maximum: 3241.04156327
+    cv_percent: 9.6976
+    spread_percent: 22.5727
+    status: review
+    scope: contended_global
+    role: compute_alu
+    flags:
+    - spread_gt15pct
+  argmax15:
+    unit: pJ/call
+    median: 878554324.7370492
+    minimum: 808141755.0731889
+    maximum: 914664515.7835393
+    cv_percent: 4.5858
+    spread_percent: 12.1248
+    status: reference_only
+    scope: 15x151936_FP32_includes_memory
+    role: null
+  empty_launch:
+    unit: pJ/call
+    median: 44213168.01699243
+    minimum: 43361285.12673468
+    maximum: 45819166.34973163
+    cv_percent: 2.0464
+    spread_percent: 5.5592
+    status: reference_only
+    scope: submission_and_empty_kernel
+    role: null
+  h2d:
+    unit: pJ/B
+    median: 760.06393349
+    minimum: 731.74098467
+    maximum: 800.33251529
+    cv_percent: 3.6592
+    spread_percent: 9.0244
+    status: reference_only
+    scope: GPU_side_pinned
+    role: null
+  d2h:
+    unit: pJ/B
+    median: 784.06165089
+    minimum: 598.51753102
+    maximum: 819.23202073
+    cv_percent: 11.7777
+    spread_percent: 28.1501
+    status: review
+    scope: GPU_side_pinned
+    role: null
+    flags:
+    - spread_gt15pct
