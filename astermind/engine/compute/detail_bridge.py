@@ -106,6 +106,7 @@ class DetailBridge:
         self.context = None
         self.disabled = None
         self.request_layout = None
+        self.meter = None
         self.decode_plan = None
         self.reference = config.dev_reference
         self.backend = uni3sim
@@ -255,5 +256,13 @@ class DetailBridge:
             unbound_gather_cost.reset(token)
             fast_pp.reset(reuse_token)
             ctx._runtime_by_pool[pool] = original
+        from ..energy import active
+        ledger = active.get()
+        if ledger is not None and self.config.hardware_id in ledger.cards.values() and self.config.compute_mode == "midlayer":
+            from .energy.meter import PlanMeter
+            if self.meter is None:
+                self.meter = PlanMeter(ctx.hardware_by_id[self.config.hardware_id], ledger.config, self.stats)
+            decode = self.decode_plan[1] if self.decode_plan else None
+            timed = timed._replace(energy=self.meter.measure(result, owners, decode))
         self.stats["sysprism_batches"] += 1
         return timed

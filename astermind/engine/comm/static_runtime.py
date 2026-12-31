@@ -47,6 +47,11 @@ class StaticCommunication(RuntimeCommunication):
                 return
             self.waiting.pop(identity, None)
 
+            from ..energy import active
+            meter = active.get()
+            if meter is not None and operator.bytes:
+                meter.service(operator.participants, self.loop.now_s.ticks, (self.loop.now_s + duration).ticks)
+
             def complete():
                 if self.tasks.pop(identity, None) is not None:
                     on_complete(OperatorEstimate(nanoseconds(duration), 0, 0, 0, 0))
@@ -83,6 +88,14 @@ class StaticCommunication(RuntimeCommunication):
             self.waiting.pop(identity, None)
             self.stats['static_transfers'] += 1
             start = self.loop.now_s
+            from ..energy import active
+            meter = active.get()
+            if meter is not None and size and legs:
+                for leg in legs:
+                    meter.service((leg["source_node_id"], leg["target_node_id"]),
+                                  Time(leg["start_s"]).ticks, Time(leg["finish_s"]).ticks)
+            elif meter is not None and size:
+                meter.service(path, start.ticks, end.ticks)
             self.trace.append(dict(kind='static_transfer', id=identity, task=identity,
                                    path=path, payload_bytes=size, duration_ns=nanoseconds(end - start)))
             context = dict(cell_transfer_id=identity, correlation_id=correlation_id, stage=stage)

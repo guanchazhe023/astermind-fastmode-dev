@@ -5,6 +5,7 @@ from typing import Annotated, Literal
 from pydantic import Field, PrivateAttr, model_validator
 from astermind.common.contracts import Contract, ComputeModeConfig, Identifier
 from .deployment import Positive, ServingCell
+from .energy import EnergyConfig
 from .requests import Request, Migration
 from .communication import CommPolicy
 from astermind.common.hardware_capabilities import FAST_MODE_HARDWARE, PORTABLE_BATCH_HARDWARE
@@ -81,6 +82,7 @@ class SimulationConfig(ComputeModeConfig):
         Field(default_factory=dict)
     )
     cells: tuple[ServingCell, ...]
+    energy: EnergyConfig = Field(default_factory=EnergyConfig)
     cell_power: dict[Identifier, CellPower] = Field(default_factory=dict)
     requests: tuple[Request, ...]
     migrations: tuple[Migration, ...] = ()
@@ -128,6 +130,12 @@ class SimulationConfig(ComputeModeConfig):
     def default_scoring(cls, data):
         if not isinstance(data, dict):
             return data
+        # Explicit legacy power contracts still reproduce archived runs.
+        sync = data.get("gateway_sync")
+        legacy = (sync.get("battery") or sync.get("batteries")) if isinstance(sync, dict) else (
+            getattr(sync, "battery", None) or getattr(sync, "batteries", None))
+        if "energy" not in data and (data.get("cell_power") or legacy):
+            data = dict(data, energy={"enabled": False})
         if "workload_bundle" in data:
             from astermind.builder.bundle_replay import bundle_requests
             data = data.copy()

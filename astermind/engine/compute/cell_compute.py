@@ -33,6 +33,7 @@ class TimedPlan(NamedTuple):
     stats: dict
     native: dict
     routed: dict | None = None
+    energy: dict | None = None
 
 
 def predict_device_plan(plan, execution, owners, *, summary=False, batch_state=None):
@@ -156,4 +157,6 @@ class DetailCompute:
         if len(logical) != plan.logical_call_count:
             raise ValueError("incomplete Cell kernel schedule")
         stats = self.execution.performance_stats()
-        return TimedPlan(calls, logical, stats, native)
+        from .energy.meter import legacy_work
+        return TimedPlan(calls, logical, stats, native,
+                         energy=legacy_work(self.execution, plan, estimates, self.owners))

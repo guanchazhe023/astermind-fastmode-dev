@@ -21,6 +21,11 @@ class RuntimeBatchExecutor(NetworkBatchExecutor):
     local_programs = False
 
     def _publish_completed_batch(self, record, on_complete):
+        from ..energy import active
+        ledger = active.get()
+        if ledger is not None:
+            start, work = self._energy_pending.pop(record["pool_name"])
+            ledger.batch(self.cell_id, record, start, self.loop.now_s.ticks, work)
         self.records.append(record)
         on_complete(self.loop.now_s)
         if self._on_batch_complete is not None:
@@ -30,6 +35,11 @@ class RuntimeBatchExecutor(NetworkBatchExecutor):
                     pool_name="main",on_next_batch=None,replica_tokens=None,on_failure=None):
         if cell_id!=self.cell_id or pool_name in self._active:
             raise ValueError("invalid Cell or batch already in flight")
+        from ..energy import active
+        if active.get() is not None:
+            if not hasattr(self, "_energy_pending"):
+                self._energy_pending = {}
+            self._energy_pending[pool_name] = self.loop.now_s.ticks, getattr(components, "energy", None)
         if (isinstance(components, TimedPlan) and components.native
                 and (self.local_programs or (self.fast_summary and components.native.get("whole_cell"))
                      or (self.table_summary and components.native.get("ordered_path")))
@@ -63,6 +73,13 @@ class RuntimeBatchExecutor(NetworkBatchExecutor):
         if not state['alive']:
             return
         state['alive']=False
+        if hasattr(self, "_energy_pending"):
+            self._energy_pending.pop(state["pool"], None)
+            from ..energy import active
+            meter = active.get()
+            if meter is not None and self.cell_id in meter.cards:
+                meter.cell_total[self.cell_id]["unaccounted_batches"] += 1
+                meter.incomplete.update(meter.cell_owners[self.cell_id])
         # Cancellation callbacks may re-enter this method; mark terminal first.
         for identity in tuple(state['tasks']):
             if identity in getattr(self.comm,'tasks',{}):
@@ -89,6 +106,10 @@ class RuntimeBatchExecutor(NetworkBatchExecutor):
         isolated = state.get("isolated_isl")
         if isolated is not None:
             delta, estimate = isolated.quote(operator, self.loop.now_s)
+            from ..energy import active
+            ledger = active.get()
+            if ledger is not None and operator.bytes:
+                ledger.service(operator.participants, self.loop.now_s.ticks, (self.loop.now_s + delta).ticks)
             self.loop.schedule(self.loop.now_s + delta, 1, "comm:isolated_complete",
                                lambda: callback(estimate) if state["alive"] else None)
             return
@@ -120,6 +141,10 @@ class RuntimeBatchExecutor(NetworkBatchExecutor):
             else:
                 inputs = _plan_schedule_inputs(components)
                 predictions, external, native = predict_device_plan(components, execution, owners)
+            if hasattr(self, "_energy_pending") and isinstance(components, KernelPlan):
+                from .energy.meter import legacy_work
+                work = legacy_work(execution, components, predictions, owners)
+                self._energy_pending[pool_name] = state["origin"].ticks, work
         else:
             native = components.native
             if self.fast_summary or self.table_summary:

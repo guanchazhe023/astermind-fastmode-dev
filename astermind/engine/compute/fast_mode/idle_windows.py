@@ -39,6 +39,15 @@ class IsolatedOperator:
     path: tuple
     host_ticks: tuple | range
     rows: tuple | range
+    services: tuple = ()
+
+    def replay_energy(self, start):
+        if self.services:
+            from ...energy import active
+            ledger = active.get()
+            if ledger is not None:
+                for path, begin, end in self.services:
+                    ledger.service(path, start + begin, start + end)
 
 
 class IdleWindows:
@@ -96,8 +105,14 @@ class IdleWindows:
             return callback
         seq, log, trace = host.sequence, _position(host.log) - 1, _position(c.trace)
         serial, generation = c.serial, c.generation
+        from ...energy import active
+        services = []
+        if active.get() is not None:
+            c.energy_capture = identity, start, services
 
         def done(result):
+            if getattr(c, "energy_capture", (None,))[0] == identity:
+                del c.energy_capture
             end = host.now.ticks
             n = _position(host.log) - log
             rows = _position(c.trace) - trace
@@ -118,7 +133,8 @@ class IdleWindows:
                     self.samples[fields] = IsolatedOperator(
                         start, serial, end - start, c.last_time.ticks - start,
                         c.serial - serial, c.generation - generation, c.delivery_paths[identity],
-                        tuple(int(e["time_ticks"]) for e in events) or range(n), records or range(rows))
+                        tuple(int(e["time_ticks"]) for e in events) or range(n), records or range(rows),
+                        tuple(services))
                     c.trace = _runs(c.trace, True)
                     host.log = _runs(host.log, False)
             callback(result)
@@ -221,6 +237,7 @@ class IdleWindows:
             c.stats["rate_allocations"] += program.allocations
             c.isl.version += program.allocations
             c.delivery_paths[identity] = program.path
+            program.replay_energy(at)
             end_tick = end
             settle = at + program.last_settle
             relay.finish(slot, end)

@@ -111,7 +111,9 @@ class GatewayReports:
             for sat, device in nodes.items():
                 battery = self.cfg.batteries.get(sat, self.cfg.battery)
                 soc = None
-                if battery is not None:
+                if getattr(sim, "energy", None) is not None and sat in sim.energy.sats:
+                    soc = sim.energy.satellite(sat, at.ticks)["soc"]
+                elif battery is not None:
                     busy = sim.cell_active_ticks(cell)
                     used = (busy * battery.active_w + (at.ticks - busy) * battery.idle_w) / TICKS_PER_SECOND
                     soc = max(0., battery.initial_soc - used / battery.capacity_j)
