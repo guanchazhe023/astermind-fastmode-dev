@@ -60,7 +60,8 @@ def advance(replay, now):
         tick += (m["device_ps"] + local + remote) * 10**6
         end = Time.from_ticks(tick)
         w.loop.now_s = end
-        replay.wire.frame.clear_finished()
+        if replay.wire.frame is not None:
+            replay.wire.frame.clear_finished()
         w.audit_device()
         if not count_only and w._on_output is not None:
             for rid in ids:

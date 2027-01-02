@@ -1,0 +1,70 @@
+{
+  "schema_version": 1,
+  "hardware_id": "nvidia_h200",
+  "mechanism": "register_tensor_activity_clock",
+  "selection": "median_of_all_eight_control_point_clock_medians",
+  "measurements": [
+    {
+      "grid_ctas": 32,
+      "rounds": 512,
+      "patterned": 0,
+      "clock_mhz": 1814.247
+    },
+    {
+      "grid_ctas": 32,
+      "rounds": 2048,
+      "patterned": 0,
+      "clock_mhz": 1814.81
+    },
+    {
+      "grid_ctas": 32,
+      "rounds": 512,
+      "patterned": 1,
+      "clock_mhz": 1814.204
+    },
+    {
+      "grid_ctas": 32,
+      "rounds": 2048,
+      "patterned": 1,
+      "clock_mhz": 1814.805
+    },
+    {
+      "grid_ctas": 132,
+      "rounds": 512,
+      "patterned": 0,
+      "clock_mhz": 1812.137
+    },
+    {
+      "grid_ctas": 132,
+      "rounds": 2048,
+      "patterned": 0,
+      "clock_mhz": 1814.372
+    },
+    {
+      "grid_ctas": 132,
+      "rounds": 512,
+      "patterned": 1,
+      "clock_mhz": 1809.893
+    },
+    {
+      "grid_ctas": 132,
+      "rounds": 2048,
+      "patterned": 1,
+      "clock_mhz": 1813.703
+    }
+  ],
+  "selected_sm_clock_hz": 1814225500.0,
+  "raw": {
+    "path": "profiler_output/kernel_performance/microbench/nvidia_h200/dense_register_tensor_clock_20261107/raw.json",
+    "sha256": "c1c7a11bc2e26966ba6752b4a76447f961b0fe84bfdbfd62fcdcc69b77f14933"
+  },
+  "source_sha256": "c072983afc7ef73583d455da39db9f9ba0de69c20f2fb587f6dc56c0e850a26a",
+  "runner_sha256": "2093cf980104f9ce75d1faf463d65ab1a574a08e3da1e0fec4a6421ae0da344a",
+  "scope_limitations": [
+    "provisional single-device register-only Tensor activity clock",
+    "not native HGMMA instruction schedule, numerical/provider certification, or a duration-derived efficiency",
+    "applies only to declared two-byte TMA GEMM Tensor cycle service inside measured active-unit domain",
+    "independent memory byte capacities and latency ns are not rescaled"
+  ],
+  "production_or_evaluation_duration_consumed": false
+}

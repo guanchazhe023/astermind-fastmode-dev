@@ -174,7 +174,7 @@ class Replay:
         if lifetime:
             lifetime.callback(self.release)
         self.completed = 0
-        self.first_completion = None
+        self.last_completion = self.first_completion = None
         self.digest = sha256() if cfg["no_trace"] else None
         self.totals = Counter()
         self.counts = Counter()
@@ -184,6 +184,12 @@ class Replay:
         self.last_decode = None
         self.interior_step = cfg.get("interior_step", False)
         self.scheduler = (StorageScheduling if worker.storage_enabled else Scheduling)(self, cfg["scheduler"])
+        from astermind.engine.energy import active
+        # The projected service has no per-kernel energy counters. Preserve
+        # the native meter and observe each scheduled step when it is enabled.
+        self.measure = self.backend.compute.predict if active.get() is not None else None
+        if self.measure:
+            self.scheduler.mode = "native"
         self.backend.compute.predict = self.predict
         self.raw_plan = self.backend.plan_cell_batch
         self.raw_finish = self.backend.complete_step
@@ -223,7 +229,7 @@ class Replay:
         local, remote, hit, ring, flow = self.wire.quote(n, logits)
         ticks = (meta["device_ps"] + local + remote) * 10**6
         private = self.wire.frame
-        if private.until is not None and self.at + ticks >= private.until.ticks:
+        if private is not None and private.until is not None and self.at + ticks >= private.until.ticks:
             raise RuntimeError("a batch would cross an unmodelled ISL change")
         self.current = dict(
             meta,
@@ -246,7 +252,8 @@ class Replay:
             step_id=step.schedule.step_id,
             top=self.worker._kv_bytes,
         )
-        return TimedPlan({}, (), {}, {"whole_cell": True, "duration": Time.from_ticks(ticks)})
+        work = self.measure(step).energy if self.measure else None
+        return TimedPlan({}, (), {}, {"whole_cell": True, "duration": Time.from_ticks(ticks)}, energy=work)
 
     def finish(self, step, end):
         feedback = clock()
@@ -270,8 +277,14 @@ class Replay:
         )
         self.i += 1
         self.record(self.current)
+        self.last_completion = stopped
         self.completed += len(step.finished_request_ids)
         if self.completed == self.cfg["requests"]:
+            self.save_totals(stopped)
+        return result
+
+    def save_totals(self, stopped):
+        if self.first_completion is not None:
             path = Path(self.cfg["prefix"] + ".totals")
             path.write_text(
                 json.dumps(
@@ -287,7 +300,6 @@ class Replay:
                     indent=1,
                 )
             )
-        return result
 
     def minimal(self, candidates, local, remote, hit, start, before_wire, quoted, ready, done):
         """Record disjoint costs and every price, without one verbose log row per step."""
@@ -362,6 +374,8 @@ class Replay:
         if self.released:
             return
         self.released = True
+        if self.cfg["requests"] is None:
+            self.save_totals(self.last_completion)
         if self.out is not None:
             self.out.close()
         self.wire.out.close()
@@ -375,16 +389,19 @@ def install(worker, path):
     start = clock()
     cfg = json.loads(Path(path).read_text())
     if (
-        not worker.fast_plans
-        or not hasattr(worker.transport, "private")
-        or worker.backend.batch_reuse
-        or worker.backend.decode_rows
+        not worker.sysprism
+        or (cfg["pp"] > 1 and not hasattr(worker.transport, "private"))
+        or getattr(worker.backend, "batch_reuse", None)
+        or getattr(worker.backend, "decode_rows", None)
     ):
         raise ValueError("SysPrism replay requires private Fast mode, no whole-batch reuse/table")
     if cfg.get("cells", 1) > 1:
         if _POOL.get() is None:
             raise RuntimeError("need inline private Cell workers")
         cfg["prefix"] += "." + worker.cell_id
+    if cfg.get("shares") is None:
+        cfg["requests"] = None  # Live placement is unknown until the scheduler dispatches.
+    elif cfg.get("cells", 1) > 1:
         cfg["requests"] = cfg["shares"].get(worker.cell_id, 0)
     ctrl = worker.backend.control
     scheduler = ctrl.scheduler

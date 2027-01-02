@@ -2,7 +2,7 @@
 
 from math import dist
 
-PER_TURN_POLICIES = frozenset(("nearest_per_turn", "least_loaded_per_turn"))
+PER_TURN_POLICIES = frozenset(("nearest_per_turn", "least_loaded_per_turn", "scored"))
 CASE_STUDY_POLICIES = PER_TURN_POLICIES | {"session_fixed"}
 
 
@@ -22,6 +22,10 @@ def _geometric_distance(self, source, target, path):
 
 
 def select_cell(self, request):
+    if getattr(self.config, "cell_selection", None) == "scored":
+        if request.cell is not None:
+            return self._cell_configs[request.cell]
+        return self.gateway_reports.select(request)
     snapshots = getattr(self, "selection_snapshots", None)
     if snapshots is not None:
         selected = snapshots.select(self, request)

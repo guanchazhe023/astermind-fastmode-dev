@@ -25,6 +25,7 @@ class DeviceRuntimeHost(_EventEngine):
             physical=physical,
             bindings=config.physical_link_bindings,
             ground_owners=getattr(config, "ground_owners", ()),
+            prune_terminal_checks=getattr(config, "compute_mode", None) == "fast_mode",
             indexed_fast_routes=getattr(config, "fast_orbital_route_frames", None) is not None,
         )
         if getattr(config, "fast_formation_distances_km", None):
@@ -259,5 +260,6 @@ class DeviceCommunicationRuntime(RuntimeCellNetwork):
             "physical_dataset_identity": getattr(self.host.net.physical, "dataset_identity", None),
             "physical_dataset_root": getattr(self.host.net.physical, "dataset_root", None),
             "physical_link_bindings": self.host.net._bindings,
-            "energy_model": "not_evaluated", "event_log": self.host.log,
+            "energy_model": ("satellite_energy" if getattr(self.host, "energy_enabled", False)
+                             else "not_evaluated"), "event_log": self.host.log,
         }

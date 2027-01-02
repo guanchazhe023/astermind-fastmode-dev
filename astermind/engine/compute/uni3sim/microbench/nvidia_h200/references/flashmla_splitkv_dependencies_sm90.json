@@ -1,0 +1,70 @@
+{
+  "schema_version": 1,
+  "hardware_id": "nvidia_h200",
+  "compiled_extension_binding": "microbench/nvidia_h200/references/flashmla_metadata_record_walk_sm90.json",
+  "scope": "Pinned vLLM 0.30 SM90a packed FP8 V3.2 FlashMLA. Internal batch one, fixed top-k 2048, 64 physical query heads, one 64-KV-row panel per active CTA. Physical query extents one or two use 132 or 66 scheduler slots and 32 or 64 active main CTAs.",
+  "store_read": {
+    "raw_directory": "profiler_output/kernel_performance/microbench/nvidia_h200/flashmla_bulk_vector_20261207/attempt_01",
+    "source": "microbench/nvidia_h200/memory/lsu/bulk_store_and_vector_group.cu",
+    "source_sha256": "d5c1bdfd7efd80886441130efacb73207773e3044be8353da499f35231a76a59",
+    "executable_sha256": "db34938274842421050b70b7494b195aa20df52c167598b6eba84ce3141a6ad4",
+    "csv_sha256": "7eb1a0da1e0c87ceb8097b20967f1fac58526e3702b46806b4ff911ebbb97aa0",
+    "sass_gzip_sha256": "2ab06d3dbb47b85042e9c7d9dfacdaabfcc868f8fb6ed7dadb0b60607bf07e31",
+    "completion": "cp.async.bulk.wait_group.read 0",
+    "geometry": "Eight issuing warp lanes, eight 2048-byte commands per issuer, 520-float shared row stride and one CTA per SM. The compiled probe and the matched main paths issue eight UBLKCP.G.S per issuer, then UTMACMDFLUSH and DEPBAR.LE SB0.",
+    "method": "Per trial subtract the maximum CTA span in the zero-copy control from the maximum CTA span in the eight-copy cell. Take the median across nine trials separately for repeated destination and eviction-before destination. Use the smaller median of the two preparations as a reference floor.",
+    "measurements": [
+      {"ctas": 32, "repeated_cycles": 4716, "evict_before_cycles": 4742},
+      {"ctas": 64, "repeated_cycles": 4865, "evict_before_cycles": 4723}
+    ],
+    "composition": "Compete with the modeled output byte drain. Shared publication before the command groups is still charged once. Destination visibility and PDL acquire are outside this floor."
+  },
+  "first_panel_ready": {
+    "raw_directory": "profiler_output/kernel_performance/microbench/nvidia_h200/flashmla_independent_20261207/attempt_01",
+    "source": "microbench/nvidia_h200/memory/lsu/indexed_fp8_panel_ready.cu",
+    "source_sha256": "af7205a37147f941abaf5247b6238b6710b077db5226f03d943d42eef15aa3c3",
+    "csv_sha256": "5f6c828fbc4f60497dd1d6a8ddbbeb2ea09710cddd86a6213356587671ac6ecb",
+    "sass_gzip_sha256": "d297f6c007df5d6477896816d039b55c48139079008036fde15b13e5868f1ecd",
+    "geometry": "A 128-thread producer inside a 384-thread CTA, two passes of indexed 656-byte FP8 rows, vector FP8 dequantization, BF16 shared publication and ready barrier. Native and probe have 128 FP8 unpack instructions, 128 BF16 half2 multiplies and 36 STS.128 instructions in the compiled paths. The probe omits the native validity mask and Q work.",
+    "method": "Median of per-trial differences in maximum active CTA ns between indexed and empty controls. Use the reused-cache floor only for the first panel at 64 active CTAs with no sentinel rows. Preserve overlap with Q ingress through max.",
+    "active_ctas": 64,
+    "reused_ns": 1536,
+    "evict_before_ns": 2816
+  },
+  "main_qk_issued_instructions": {
+    "source": "pinned SM90a head64 V3.2 splitkv_mla.cuh and config.h",
+    "wheel_extension_sha256": "79cb718b1bf2294d2c0528f513e91ec9a6f9aa1ff16f00464fc93fad478ec027",
+    "main64_disassembly_sha256": "4ca7c58a07bf2ebc327eacb85f67b6b94003877448936aa61ea9ed42ae0cf638",
+    "full_function_instruction_positions": 4260,
+    "qk_hgmma_first_last_pc_hex": [
+      "4e20",
+      "5d90"
+    ],
+    "qk_hgmma_count": 36,
+    "qk_inter_instruction_wait_zero_count": 35,
+    "qk_terminal_wait_zero_count": 1,
+    "independent_service_reference": "microbench/nvidia_h200/references/fa3_mla_mechanisms_sm90.json",
+    "independent_service_selector": {
+      "shape": "ss_n64_kmajor",
+      "instructions_per_group": 1,
+      "active_warpgroups": 1
+    },
+    "composition": "Use one isolated single-instruction completion service for each K16 instruction. This replaces the previous batched QK term and competes with the Tensor work floor."
+  },
+  "combine_vector_loads": {
+    "symbol": "smxx::decode::flash_fwd_mla_combine_kernel<cutlass::bfloat16_t,512,8,MAX_SPLITS,256>",
+    "per_warp": "Four 128-bit default global loads for the next partial, 16 FP32 FFMA for the current partial, one shared FP32 scale load. The four global loads update scoreboarding slot 5. The next first FFMA waits on that slot.",
+    "paths": [
+      {"split_bucket": 96, "first_lse_use_pc": "6e0", "first_partial_issue_cycles": [59, 63, 67, 71], "first_ffma_pc": "1500", "last_prefetch_pc": "1630", "next_partial_issue_cycles": [5, 10, 15, 20]},
+      {"split_bucket": 160, "first_lse_use_pc": "820", "first_partial_issue_cycles": [63, 67, 75, 79], "first_ffma_pc": "17e0", "last_prefetch_pc": "1910", "next_partial_issue_cycles": [5, 10, 15, 20]}
+    ],
+    "scale_shared_load_reference": "The metadata shared-record control measures 23-cycle LDS result readiness on a bank-conflict-free word. Use it for the broadcast scale load in the qualified combine paths.",
+    "composition": "A split-prefix read precedes early return or the partial data path. The compiled first O prefetch starts after the first dependent LSE use and overlaps the rest of LSE normalization. Each of four vector requests gets its encoded issue offset. LSU and directional L2 bandwidth compete with L2 response at readiness. The next split's FFMA waits for all fetches, the prior accumulation and its LSE scale. Scale publication and the BF16 output drain retain their own byte services. Other packed geometries use the source dependency order and rate bounds without the qualified instruction offsets. PDL is ordered through completion of main in the parent stage composition, with internal acquire duration unpriced.",
+    "diagnostic_scope": "The independent probe emits all four loads after all 16 FFMA. The native loop interleaves them. The reused probe takes 372–379 cycles per round and eviction-before takes 796–855 cycles per round. Neither interval binds actual native residency or replaces Forward service."
+  },
+  "remaining_gaps": [
+    "Programmatic dependency acquire and global publication visibility",
+    "Native query TMA readiness and main consumer barriers",
+    "Vector-group response under actual native cache residency and command interleaving"
+  ]
+}

@@ -5,6 +5,8 @@
   </picture>
 </p>
 
+本地集成分支保留 Explainable 默认行为。启用 Unsure 前请查看[配置、验证结果与误差限制](experiments/kernel_replay/INTEGRATION.md)。
+
 <p align="center">
   <a href="doc/AsterMind-V1-Tech-Report.pdf"><strong>Technical Report</strong></a> · <a href="https://guanyu-tech.github.io/AsterMind/"><strong>Project Homepage</strong></a>
 </p>
@@ -19,7 +21,7 @@ AsterMind 是一个可扩展的星座级太空智算系统仿真平台，为在�
 
 开发者可以配置业务负载和星座场景，在星载环境约束下比较不同的建链、路由、任务调度和模型部署策略，评估端到端性能并定位影响服务表现的关键因素。
 
-场景顶层使用 `compute_mode="detail_mode"` 运行原参考模型，使用 `compute_mode="fast_mode"` 运行 [Huangjinwen Decode](experiments/kernel_replay/README.md)。此分支的 Fast 适用于 GLM-5.3 FP8、H200、vLLM 0.30 和 SysPrism 8f3e0dc。旧版 Fast 的估时开关和 `kernel_table_file` 已停用。
+场景顶层的 `compute_mode` 提供两种选择。用 `detail_mode` 调用原版 UniSim，用 `fast_mode` 默认启用 [SysPrism dev Two-step](doc/detail-acceleration.md#sysprism-fast) 和实时星间通信。要启用 Kernel 时延查表，在需要查表的 Cell 中指定匹配的 `kernel_table_file` 并设置 `kernel_table_policy="family"`。通过 `measurement.fast_backends` 查看每个 Cell 的新版批数和 UniSim 回退次数。参见[执行流程](doc/detail-acceleration.md)、[建表与验证](doc/offline-kernel-tables.md)和[离线运行脚本](scripts/run_fast_offline.py)。
 
 <p align="center">
   <picture>

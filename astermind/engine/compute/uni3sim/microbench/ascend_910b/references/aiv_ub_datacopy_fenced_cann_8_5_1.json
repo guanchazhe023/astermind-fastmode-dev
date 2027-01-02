@@ -1,0 +1,166 @@
+{
+  "service": "aiv_ub_datacopy_fenced",
+  "hardware_id": "ascend_910b",
+  "software": "CANN 8.5.1, Ascend910B2",
+  "request_size_unit": "aligned_payload_bytes",
+  "service_time_unit": "ns_per_request_per_aiv",
+  "lookup_policy": "exact_only",
+  "production_or_evaluation_duration_consumed": false,
+  "service_time_ns_by_request_size": {
+    "256": 10.208333333333334,
+    "512": 10.416666666666666,
+    "768": 11.041666666666666,
+    "1024": 11.666666666666668,
+    "1280": 12.1875,
+    "1536": 12.8125,
+    "2048": 13.75,
+    "2304": 14.375,
+    "2560": 15.0,
+    "3072": 17.291666666666668,
+    "4096": 20.833333333333332,
+    "4608": 23.4375,
+    "5120": 25.520833333333336,
+    "6144": 29.375,
+    "8192": 37.8125,
+    "9216": 41.666666666666664,
+    "10240": 45.52083333333333,
+    "12288": 54.0625,
+    "13824": 60.10416666666667,
+    "16384": 70.0,
+    "18432": 78.33333333333333,
+    "20480": 86.5625,
+    "22016": 92.70833333333333,
+    "23296": 97.70833333333333,
+    "24576": 102.8125,
+    "27392": 111.45833333333333,
+    "32768": 108.33333333333334,
+    "38656": 105.52083333333334,
+    "38912": 105.0,
+    "39680": 104.89583333333334,
+    "40960": 103.95833333333334,
+    "43776": 104.375,
+    "48640": 115.0,
+    "48896": 115.625
+  },
+  "scope": "One PIPE_V-fenced instruction on aligned, UB-resident operands. A V-to-S handshake completes the vector stream at both scalar timestamps. The 32/128 call increment is checked using an independent round and a 128/256 call window at one and 48 AIVs.",
+  "captures": [
+    {
+      "capture": "profiler_output/kernel_performance/microbench/ascend_910b/unified_grouped_merge_20261128/attempt_2_clock.tar.gz",
+      "capture_sha256": "c773f052a3a2cdb0c535b65e1126e06d4c68073830312a8291d65acdb9183113",
+      "source_lock_sha256": "71957810a4645a0025c3b3833f4364a1235b83b44f4245103504b945604073f8",
+      "qualification_script_sha256": "c2a3e2f07b7d8c2490fc43e2ccfcb1160c82b53039d244c039fc25745888a159",
+      "device_object_sha256": "9138ef4ae89af2e3140efc36b3cf8fb5fd9ec5e60a839201f66bdcc6ea94f951",
+      "raw_csv_sha256": "3d40fa5afc98171f37ebe38b5b8d1adb9e9b07d40471b36eec0b49fb721f7fd9",
+      "request_sizes": [
+        2048,
+        4096,
+        8192
+      ]
+    },
+    {
+      "capture": "profiler_output/kernel_performance/microbench/ascend_910b/unified_grouped_merge_20261128/fullload_1.tar.gz",
+      "capture_sha256": "e0caab95afd9edde722b9b9a6a4a45332da1409d012ff15e14028746319639a8",
+      "source_lock_sha256": "a2e927fbd29b76450065eb07071fd9505b088b76836976c286a48fa2c68bfaab",
+      "qualification_script_sha256": "ac1f815e3f98b94ddb92dc4ff86678caebd0ff5a828edae1dd4a83c888ba7910",
+      "device_object_sha256": "f66106b63a9a003f98ae5c7cb6771f62cdc3a16183b018fb9e5093c5bb6abcb3",
+      "raw_csv_sha256": "2b544190d377575b5b12e7e7a9456c431a24debbc8fe6f15409277df1e8bd1be",
+      "request_sizes": [
+        1280,
+        2560,
+        5120,
+        10240,
+        20480,
+        40960
+      ]
+    },
+    {
+      "capture": "profiler_output/kernel_performance/microbench/ascend_910b/unified_grouped_merge_20261128/service_controls_1.tar.gz",
+      "capture_sha256": "507596bddfb134741389f96bf28d535d21c6a6ed8eb4f4b75d676066a55b1850",
+      "source_lock_sha256": "a9f131a58016ecd9dcae730838cfefcf6afcbb60c50dd23776d82b0f6f69285b",
+      "qualification_script_sha256": "ac1f815e3f98b94ddb92dc4ff86678caebd0ff5a828edae1dd4a83c888ba7910",
+      "device_object_sha256": "f66106b63a9a003f98ae5c7cb6771f62cdc3a16183b018fb9e5093c5bb6abcb3",
+      "raw_csv_sha256": "33ef70413981fc4f6d671d5b8e64daaeca9f2aee552f88b56cfbded25fae5665",
+      "request_sizes": [
+        256,
+        512,
+        768,
+        1024,
+        1536,
+        2304,
+        3072,
+        4608,
+        6144,
+        9216,
+        12288,
+        16384,
+        18432,
+        24576,
+        32768
+      ]
+    },
+    {
+      "capture": "profiler_output/kernel_performance/microbench/ascend_910b/unified_grouped_merge_20261128/workspace_sort_1.tar.gz",
+      "capture_sha256": "089aa17d72671e15f2f6637a30e21629992d91bc3b32aab7abdf99c7e3aaba2d",
+      "source_lock_sha256": "5af9d4e5eec8163df616ed29e0f4fc2022efc0fca1e5b74ee6ca82fdc8cf1498",
+      "qualification_script_sha256": "ac1f815e3f98b94ddb92dc4ff86678caebd0ff5a828edae1dd4a83c888ba7910",
+      "device_object_sha256": "52b4ed0cf69560f8d10b8d9d3d25c403209fdd21ddae5436cb8c3a40fa538f78",
+      "raw_csv_sha256": "2133921c996770121be4ecb35220999ce4aee859e04faefd6998e5c542d4c82a",
+      "request_sizes": [
+        13824,
+        22016,
+        23296,
+        27392,
+        38656,
+        39680,
+        43776,
+        48640,
+        48896
+      ],
+      "source_and_destination_record_offsets": {
+        "13824": [
+          0
+        ],
+        "22016": [
+          0
+        ],
+        "23296": [
+          0
+        ],
+        "27392": [
+          0
+        ],
+        "38656": [
+          0
+        ],
+        "39680": [
+          0
+        ],
+        "43776": [
+          0
+        ],
+        "48640": [
+          0
+        ],
+        "48896": [
+          0
+        ]
+      }
+    },
+    {
+      "capture": "profiler_output/kernel_performance/microbench/ascend_910b/unified_grouped_merge_20261128/legacy_4864_1.tar.gz",
+      "capture_sha256": "00c948ec5d43d7db973abe2a871b10c5fe1cbb9acf0ca813649de6a2519f2dd6",
+      "source_lock_sha256": "ed159b5a4c6a29ba66d16689e081597cf69575197425d934286d13bfe8be15b1",
+      "qualification_script_sha256": "ac1f815e3f98b94ddb92dc4ff86678caebd0ff5a828edae1dd4a83c888ba7910",
+      "device_object_sha256": "52b4ed0cf69560f8d10b8d9d3d25c403209fdd21ddae5436cb8c3a40fa538f78",
+      "raw_csv_sha256": "d957b2ccbf2527b27564f8d583b2d10b7dc28a4d3946e63c2eaa6f994e3bf120",
+      "request_sizes": [
+        38912
+      ],
+      "source_and_destination_record_offsets": {
+        "38912": [
+          0
+        ]
+      }
+    }
+  ]
+}

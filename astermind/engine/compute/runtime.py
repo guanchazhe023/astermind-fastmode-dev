@@ -17,7 +17,6 @@ from src.serving.parallelism.parallel_config import ParallelConfig
 from src.serving.parallelism.pp import pipeline_layer_ranges_for_model
 from src.serving.backend.vllm import BackendConfig, VLLMSchedulerConfig
 from src.serving.simulation import validate_workload_emission_parallelism
-from astermind.builder.config.deployment import FastRoofline
 from astermind.common.hardware_capabilities import PORTABLE_BATCH_HARDWARE
 from src.serving.workload.model_config import load_model_config
 from src.serving.workload.runtime_inputs import ExpertRoutingInput, RuntimeInputs
@@ -34,8 +33,13 @@ _SOURCE_INPUTS = "embedding_token_ids" in _STEP_PARAMETERS
 _HAS_PLAN_BUILDER = hasattr(ServingExecutionContext, "prepare_step")
 
 
-def prepare_scheduled_step(execution, step, source_prompt_lengths, *, table_source=False):
+def prepare_scheduled_step(execution, step, source_prompt_lengths, *, table_source=False, owners=None, request_only=False):
     """Adapt the Scheduler batch to the dev plan builder."""
+    detail = getattr(execution, "dev_reference", None) or getattr(execution, "sysprism_detail", None)
+    if detail is not None and owners is not None and not table_source:
+        timed = detail.predict(execution, step, source_prompt_lengths, owners, request_only=request_only)
+        if timed is not None:
+            return timed
     templates = getattr(execution, "kernelplan_templates", None)
     if templates is None:
         return _prepare_native_step(execution, step, source_prompt_lengths, table_source=table_source)
@@ -137,7 +141,6 @@ class MidlayerCellConfig:
     enable_chunked_prefill: bool | None = None
     long_prefill_token_threshold: int = 0
     fast_glm_dsa_score: Literal["bf16_timing_proxy"] | None = None
-    fast_roofline: FastRoofline | None = None
     fast_kv_pool_blocks: int | None = None
     fast_link_contention: bool = False
     kernelplan_templates: bool = False
@@ -151,6 +154,11 @@ class MidlayerCellConfig:
     decode_reference: bool = False
     decode_options: str | None = None
     decode_expert_scope: Literal["batch", "stage"] | None = None
+    # Internal dev predictor switch. Public Fast selects this on a native
+    # midlayer configuration. Public Detail always leaves it off.
+    sysprism_detail: bool = False
+    # Full Uni3Sim reference, distinct from the compact SysPrism Fast adapter.
+    dev_reference: bool = False
 
 
 def _runtime_inputs(config, model, *, portable_fp8=False, fast_mode=False):
@@ -288,7 +296,10 @@ def create_midlayer_runtime(config: MidlayerCellConfig, *, with_scheduler: bool 
                 or model.config_sha256 != GLM_MOE_DSA_5_3_CONFIG_SHA256
                 or config.data_parallel_size > 1 and not config.enable_expert_parallel
                 or model.model_id != "zai-org/GLM-5.3" or config.hardware_id != "nvidia_h200"
-                or config.scheduler_adapter != "vllm_0_30" or config.enable_prefix_caching
+                or config.scheduler_adapter != "vllm_0_30"
+                or (config.enable_prefix_caching and (
+                    config.deployment != "colocated" or config.data_parallel_size != 1
+                    or config.enable_expert_parallel or config.decode_reference))
                 or config.sequence_parallel_size != 1 or config.expert_routing_seed != 20261225
                 or config.host_launch_profile_file or config.memory_policy_file or config.watermark
                 or config.max_batched_tokens is None or config.max_batched_tokens > 8192
@@ -404,11 +415,12 @@ def create_midlayer_runtime(config: MidlayerCellConfig, *, with_scheduler: bool 
     pipeline_p2p = tuple(PipelineP2PConfig(stage, stage + 1, "send_recv", local_link,
                                          "point_to_point", "main-pipeline-fabric", "analytical_roofline_v1")
                          for stage in range(config.pipeline_parallel_size - 1))
-    deployment = build_plan(
-        DeploymentConfig(config.deployment, tuple(WorkerPoolConfig(pool, role, config.hardware_id, parallel,
+    deployment_config = DeploymentConfig(config.deployment, tuple(WorkerPoolConfig(pool, role, config.hardware_id, parallel,
             ranks=tuple(range(index * parallel.worker_count, (index + 1) * parallel.worker_count)),
             collectives=collectives, pipeline_p2p=pipeline_p2p)
-            for index, (pool, role) in enumerate(zip(pools, roles, strict=True))), routes=routes),
+            for index, (pool, role) in enumerate(zip(pools, roles, strict=True))), routes=routes)
+    deployment = build_plan(
+        deployment_config,
         num_layers=model.num_hidden_layers, num_experts=model.num_experts, **plan_options,
     )
     if projected:
@@ -418,8 +430,9 @@ def create_midlayer_runtime(config: MidlayerCellConfig, *, with_scheduler: bool 
             for pool, role in zip(pools, roles, strict=True):
                 limits = BackendConfig(pool, role, config.max_batched_tokens, config.max_requests,
                     config.num_kv_blocks, config.kv_block_size_tokens, 0, scheduler_pipeline_depth=1)
-                backends[pool] = create_scheduler(config, limits, model, hardware)
-            return backends, ParallelExecution(config, model, deployment, hardware, backends), False
+                scheduler_config = replace(config, compute_mode="fast_mode") if fast_session else config
+                backends[pool] = create_scheduler(scheduler_config, limits, model, hardware)
+            return backends, ParallelExecution(config, model, deployment, hardware, backends), storage_enabled
         except BaseException:
             for backend in backends.values():
                 backend.close()
@@ -464,6 +477,16 @@ def create_midlayer_runtime(config: MidlayerCellConfig, *, with_scheduler: bool 
         validate_workload_emission_parallelism(deployment, model, allow_single_pool_tp2=True,
             allow_single_pool_ep2=True, allow_single_pool_tp1_pp=True, allow_single_pool_tp2_pp2=True,
             runtime_inputs=execution.runtime_inputs)
+    if config.dev_reference and (config.sysprism_detail or config.compute_mode != "midlayer"):
+        raise ValueError("Uni3Sim reference requires the native Two-step mode")
+    if ((config.sysprism_detail or config.dev_reference) and not fast_mode and not config.kernelplan_templates
+            and not config.kernel_lut and not config.kernel_table_file):
+        from .detail_bridge import DetailBridge
+        bridge = DetailBridge(config, deployment_config, plan_options)
+        if config.dev_reference:
+            execution.dev_reference = bridge
+        else:
+            execution.sysprism_detail = bridge
     if not with_scheduler:
         return {}, execution, storage_enabled
 

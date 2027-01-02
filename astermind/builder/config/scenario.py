@@ -5,6 +5,7 @@ from typing import Annotated, Literal
 from pydantic import Field, PrivateAttr, model_validator
 from astermind.common.contracts import Contract, ComputeModeConfig, Identifier
 from .deployment import Positive, ServingCell
+from .energy import EnergyConfig
 from .requests import Request, Migration
 from .communication import CommPolicy
 from astermind.common.hardware_capabilities import FAST_MODE_HARDWARE, PORTABLE_BATCH_HARDWARE
@@ -41,6 +42,36 @@ class CellPower(Contract):
     idle_w: float = Field(ge=0, allow_inf_nan=False)
 
 
+class GatewayWeights(Contract):
+    distance: float = Field(default=.25, ge=0, le=1)
+    load: float = Field(default=.25, ge=0, le=1)
+    energy: float = Field(default=.25, ge=0, le=1)
+    kv: float = Field(default=.25, ge=0, le=1)
+
+    @model_validator(mode="after")
+    def check_sum(self):
+        if abs(sum(self.model_dump().values()) - 1) > 1e-9:
+            raise ValueError("gateway weights must sum to 1")
+        return self
+
+
+class SatelliteBattery(CellPower):
+    capacity_j: float = Field(gt=0, allow_inf_nan=False)
+    initial_soc: float = Field(ge=0, le=1)
+
+
+class GatewaySync(Contract):
+    interval_s: float = Field(default=5, ge=1e-9, allow_inf_nan=False)
+    weights: GatewayWeights = Field(default_factory=GatewayWeights)
+    gateways: tuple[Identifier, ...] = ()
+    # Optional common battery for homogeneous fleets. Named entries override it.
+    battery: SatelliteBattery | None = None
+    batteries: dict[Identifier, SatelliteBattery] = Field(default_factory=dict)
+    # Legacy report sizes are accepted for old scenarios. No bytes are transmitted.
+    satellite_bytes: Positive = 64
+    session_bytes: Positive = 32
+
+
 class SimulationConfig(ComputeModeConfig):
     schema_version: Literal[1, "orbitserve.native_cells.v1"] = 1
     # Ground resources are explicit in the outer model. The current network
@@ -51,45 +82,30 @@ class SimulationConfig(ComputeModeConfig):
         Field(default_factory=dict)
     )
     cells: tuple[ServingCell, ...]
+    fast_backend: Literal["explainable", "unsure"] = "explainable"
+    energy: EnergyConfig = Field(default_factory=EnergyConfig)
     cell_power: dict[Identifier, CellPower] = Field(default_factory=dict)
     requests: tuple[Request, ...]
     migrations: tuple[Migration, ...] = ()
     communication: CommPolicy = Field(default_factory=CommPolicy)
     routing: RoutingConfig = Field(default_factory=RoutingConfig)
-    cell_selection: Literal['least_loaded', 'nearest', 'estimated_arrival'] | FastCellSelection | CellPriority = 'least_loaded'
+    cell_selection: Literal['scored', 'least_loaded', 'nearest', 'estimated_arrival'] | FastCellSelection | CellPriority = 'least_loaded'
+    gateway_sync: GatewaySync | None = None
+
     output_delivery: Literal["by_batch", "first_then_rest", "on_completion"] = "by_batch"
     # Explicit trace replay semantics. A declared parent is a candidate for
     # a local prefix, not a hard dependency on another turn's completion.
     fast_cell_local_history: bool = False
     # Permit private Fast workers to overlap safe local work with other Cells.
     fast_cell_lookahead: bool = True
-    # Opt in to projecting slot-resident synchronous table steps. Every
-    # output is still applied by vLLM. Unsupported steps schedule normally.
-    fast_stable_decode: bool = Field(default=False, strict=True)
-    # Within fast_stable_decode only. Keep False for a one-step reference.
-    fast_decode_burst: bool = Field(default=True, strict=True)
     # Opt-in CPU SDK execution in the Engine's own Python process.
     cell_execution: Literal["in_process"] = "in_process"
-    # Legacy flags retain offline graph and network scheduling options only.
-    # Neither flag enables approximate operator timing or decode folding.
-    fast_approximate_decode: bool = False
-    # Opt-in, per-Cell approximate timing. A window includes its measured step.
-    fast_decode_reuse_window: int = Field(default=0, strict=True, ge=0, le=128)
-    # None upgrades an existing enabled Decode window to the range table.
-    # Explicit False retains the old bounded window for comparisons.
-    fast_decode_table: bool | None = None
-    fast_decode_kv_bucket: int = Field(default=512, strict=True, ge=1)
-    fast_decode_batch_bucket: int = Field(default=4, strict=True, ge=1)
-    fast_prefill_reuse: bool = False
-    # Widen the enabled tables only. Validate against Detail for the deployment.
-    fast_wide_batch_reuse: bool = False
     # Relative to each measured batch, never to the preceding snapshot.
     # Zero retains strict network identity, including link-budget diagnostics.
     fast_isl_latency_tolerance: float = Field(default=0.01, ge=0, le=0.01, allow_inf_nan=False)
     # Fast inference has one bandwidth ledger per Cell. The global option
     # is retained for paired experiments with the original shared network.
     fast_isl_scope: Literal["cell", "global"] = "cell"
-    fast_approximate_prefill: bool = False
     # Cell workers predict compute. Routing and event publication stay in Engine.
     compute_placement: Literal["auto", "cell", "engine"] = "auto"
     # Detail retains streaming delivery even on a request timeline.
@@ -110,6 +126,41 @@ class SimulationConfig(ComputeModeConfig):
         PrivateAttr(default=None)
     )
 
+    @model_validator(mode="before")
+    @classmethod
+    def default_scoring(cls, data):
+        if not isinstance(data, dict):
+            return data
+        # Explicit legacy power contracts still reproduce archived runs.
+        sync = data.get("gateway_sync")
+        legacy = (sync.get("battery") or sync.get("batteries")) if isinstance(sync, dict) else (
+            getattr(sync, "battery", None) or getattr(sync, "batteries", None))
+        if "energy" not in data and (data.get("cell_power") or legacy):
+            data = dict(data, energy={"enabled": False})
+        if "workload_bundle" in data:
+            from astermind.builder.bundle_replay import bundle_requests
+            data = data.copy()
+            spec = data.pop("workload_bundle")
+            if data.get("requests"):
+                raise ValueError("provide workload_bundle or requests, not both")
+            # Current experiments always use gateway ingress, even for legacy
+            # bundles whose rows name a user terminal. Keep the adapter reusable.
+            if spec.get("access_mode", "gateway_sgl") != "gateway_sgl":
+                raise ValueError("workload_bundle currently supports gateway_sgl only")
+            data["requests"] = bundle_requests(**{**spec, "access_mode": "gateway_sgl"})
+        if data.get("gateway_sync") is not None and "cell_selection" not in data:
+            return {**data, "cell_selection": "scored"}
+        if data.get("cell_selection") == "scored" and data.get("gateway_sync") is None:
+            return {**data, "gateway_sync": {}}
+        return data
+
+    @property
+    def needs_visible_boundary(self):
+        # A hidden prefix can put the first live transmission in the middle of Decode.
+        return self.output_delivery == "first_then_rest" and any(
+            r.replay and r.replay.onboard and r.response_tokens < r.output_tokens
+            for r in self.requests)
+
     @property
     def backend(self):
         """Read-only label for the unchanged historical report renderer."""
@@ -126,6 +177,9 @@ class SimulationConfig(ComputeModeConfig):
         data = json.loads(path.read_text(encoding="utf-8"))
         from .scenario_input import SCHEMA, lower_scenario
 
+        if "workload_bundle" in data:
+            spec = data["workload_bundle"]
+            spec["bundle"] = str((path.parent / spec["bundle"]).resolve())
         if data.get("schema_version") == SCHEMA:
             from astermind.engine.policies.routing import get_routing_policy
 
@@ -161,23 +215,15 @@ class SimulationConfig(ComputeModeConfig):
 
     @model_validator(mode="after")
     def validate_ids(self):
-        if (self.fast_decode_reuse_window or self.fast_decode_table or self.fast_prefill_reuse) and (
-                self.compute_mode != "fast_mode" or self.timeline_granularity == "batch"
-                or self.compute_placement == "engine" or self.fast_isl_scope != "cell"):
-            raise ValueError("batch timing reuse requires Fast request workers with Cell-local ISL")
-        if self.fast_approximate_prefill and (self.compute_mode != "fast_mode"
-                or self.timeline_granularity == "batch" or self.compute_placement == "engine"):
-            raise ValueError("approximate prefill requires Fast request workers")
-        if self.fast_approximate_decode and (self.compute_mode != "fast_mode"
-                or self.timeline_granularity == "batch" or self.compute_placement == "engine"):
-            raise ValueError("approximate decode requires Fast request workers")
+        if self.gateway_sync is not None and self.cell_selection != "scored":
+            raise ValueError("gateway_sync requires cell_selection='scored'")
         if self.fast_formation_distances_km and (
                 not self.fast_orbital_route_frames or self.fast_device_route_frames is not None
                 or not set(self.fast_formation_distances_km) <= set(self.physical_link_bindings.values())):
             raise ValueError("formation distances require bound Fast orbital links and live device routing")
         if self.fast_cell_local_history and (
                 self.compute_mode != "fast_mode" or self.cell_selection not in (
-                    "nearest_per_turn", "least_loaded_per_turn", "session_fixed")
+                    "nearest_per_turn", "least_loaded_per_turn", "session_fixed", "scored")
                 or any(r.prefix_hit_tokens for r in self.requests)):
             raise ValueError("local trace histories require Fast per-request selection and native prefix discovery")
         if self.fast_device_route_frames is not None and self.fast_orbital_route_frames is None:
@@ -217,14 +263,6 @@ class SimulationConfig(ComputeModeConfig):
                 raise ValueError("duplicate Cell/request ID")
         if not self.cells:
             raise ValueError("at least one serving Cell required")
-        for cell in self.cells:
-            if cell.kernel_table_file or cell.isolated_isl_table_file or cell.kernel_table_policy != "strict":
-                raise ValueError("legacy kernel tables are unavailable, use the Decode catalog with fast_mode")
-        if self.compute_mode == "fast_mode" and (
-                self.fast_decode_reuse_window or self.fast_decode_table or self.fast_prefill_reuse
-                or self.fast_approximate_decode or self.fast_approximate_prefill or self.fast_wide_batch_reuse
-                or self.fast_stable_decode or any(c.fast_roofline or c.fast_glm_dsa_score for c in self.cells)):
-            raise ValueError("fast_mode uses Decode projection only, remove legacy timing overrides")
         if self.compute_mode == "fast_mode":
             if self.migrations and self.fast_isl_scope != "cell":
                 raise ValueError("Fast KV migration requires separate inference bandwidth domains")
@@ -234,10 +272,12 @@ class SimulationConfig(ComputeModeConfig):
                     raise ValueError("per-Cell detail prediction requires Detail Mode")
                 if cell.hardware_id not in FAST_MODE_HARDWARE:
                     raise ValueError(f"fast_mode has no hardware profile for {cell.hardware_id}")
-                if cell.parallel.sp != 1 or (cell.deployment != "colocated" and not (
-                        cell.deployment == "pd_disagg" and cell.parallel.pp == 1
-                        and cell.hardware_id == "nvidia_h200" and cell.model == "configs/model/glm-5.3.json")):
-                    raise ValueError(f"fast_mode requires SP1 and supported Decode placement in Cell {cell.id}")
+                projected_pd = (self.fast_backend == "unsure" and self.timeline_granularity != "request"
+                                and cell.deployment == "pd_disagg" and cell.parallel.pp == 1
+                                and cell.hardware_id == "nvidia_h200"
+                                and cell.model == "configs/model/glm-5.3.json")
+                if cell.parallel.sp != 1 or (cell.deployment != "colocated" and not projected_pd):
+                    raise ValueError(f"fast_mode requires colocated SP1 or supported Unsure PD in Cell {cell.id}")
                 override = self.communication.cell_policies.get(cell.id)
                 if cell.parallel.dp > 1 and self.communication.ep_strategy != "direct":
                     raise ValueError(f"fast_mode requires direct EP in Cell {cell.id}")
@@ -261,6 +301,11 @@ class SimulationConfig(ComputeModeConfig):
         if len(contexts) != len(set(contexts)):
             raise ValueError("duplicate session context")
         for request in self.requests:
+            if request.replay and request.replay.after_request:
+                previous = request.replay.after_request
+                if previous not in dependencies:
+                    raise ValueError("unknown workload predecessor")
+                dependencies[request.id].append(previous)
             parent = self.predecessor(request)
             if parent is not None:
                 dependencies[request.id].append(parent)
@@ -294,7 +339,7 @@ class SimulationConfig(ComputeModeConfig):
                     raise ValueError("KV history must match receiving request parent context")
         if any(r.cell is not None and r.cell not in known for r in self.requests):
             raise ValueError("request selects an unknown Cell")
-        if self.horizon_ns is not None and any(r.arrival_ns > self.horizon_ns for r in self.requests):
+        if self.horizon_ns is not None and any(r.arrival_ns > self.horizon_ns and not (r.replay and r.replay.after_request) for r in self.requests):
             raise ValueError("request arrival exceeds simulation horizon")
         if len({m.id for m in self.migrations}) != len(self.migrations):
             raise ValueError("duplicate migration ID")

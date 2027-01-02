@@ -1,0 +1,110 @@
+{
+  "service": "aiv_vecout_copy_issue",
+  "hardware_id": "ascend_910b",
+  "software": "CANN 8.5.1, Ascend910B2",
+  "request_size_unit": "payload_bytes",
+  "service_time_unit": "ns_per_request_per_aiv",
+  "lookup_policy": "exact_only",
+  "service_time_ns_by_request_size": {
+    "128": 4.479166666666664,
+    "512": 4.583333333333329,
+    "1024": 4.375,
+    "2048": 4.479166666666664
+  },
+  "production_or_evaluation_duration_consumed": false,
+  "scope": "Incremental local INT32 copy after one GatherMask repeat from VECCALC into VECOUT, with EnQue, intervening independent vector work and DeQue. The matched control removes common work. The clock interval ends before the short GM drain. Its separately modeled GM payload is 4*K bytes. Output-queue completion and overlap with GM and score computation remain approximate.",
+  "captures": [
+    {
+      "role": "derivation and same-build holdout",
+      "capture": "profiler_output/kernel_performance/microbench/ascend_910b/unified_grouped_merge_20261128/gating_copy_4.tar.gz",
+      "capture_sha256": "1f8ef9327a7694070b660f95d9e231c74c7b8af4111161ab7c37eddfff16f99e",
+      "raw_sha256": "4cdee00f3b852d1c6ccc3447621a2f699099fe705e42c11e36ba0d535552a362",
+      "source_lock_sha256": "bad4901b991508a6c223e3fb3b0297d58dc3dc46242550932aa1df2cd38785cb",
+      "kernel_source_sha256": "056d22427d87c49a5c12ebfc7b337d597233d0a99fa657df1a29e6d19fbd4f4d",
+      "device_object_sha256": "087ef1250d71dbbb891e6e08d655a1b369b347e659472be1c6cc993f0bebd3e9",
+      "qualification_script_sha256": "dc5a7b8b4774edd19fff8058f347d68ee47d68aa089e5f9e4eacf921208b4c1f",
+      "path": 1,
+      "payload_to_gm_prefix_bytes": {
+        "128": [
+          4,
+          8,
+          16,
+          128
+        ],
+        "512": [
+          4,
+          16,
+          32,
+          64,
+          128
+        ],
+        "1024": [
+          32
+        ],
+        "2048": [
+          40
+        ]
+      },
+      "local_cells_passed": 99,
+      "raw_rows_all_paths": 53064,
+      "worst_heldout_ape_across_grids": 0.07317073170731536,
+      "workers": [
+        1,
+        2,
+        4,
+        8,
+        16,
+        32,
+        43,
+        47,
+        48
+      ]
+    },
+    {
+      "role": "independent earlier build validation",
+      "capture": "profiler_output/kernel_performance/microbench/ascend_910b/unified_grouped_merge_20261128/gating_copy_3.tar.gz",
+      "capture_sha256": "576138fb4233f840b9c45a2174126ba38a3f634614078cf5c5b707b051145989",
+      "raw_sha256": "de5a8d522ec11ec30dd798dba6609432bcc618465539da38d5334a7dc010de56",
+      "source_lock_sha256": "9846981636a1486889e46fe3eb3e5550c160eed11ddac9061971d37c705d7da8",
+      "kernel_source_sha256": "2b4928de79ead632f7f6ddbbd7b408ec4d306c512c8268c245862915e767f1a2",
+      "device_object_sha256": "4a63c45014dd2c78e4678df809c8f37153b1a8371c23b8937cb8276966d617db",
+      "qualification_script_sha256": "5f76517c47bd2dd74a32355232675bf4fed264e1ed7196f358b234fe2c746f9a",
+      "path": 1,
+      "payload_to_gm_prefix_bytes": {
+        "128": [
+          32,
+          40
+        ],
+        "1024": [
+          32
+        ],
+        "2048": [
+          40
+        ]
+      },
+      "local_cells_passed": 36,
+      "raw_rows_all_paths": 38592,
+      "worst_heldout_ape_across_grids": 0.04878048780487698,
+      "workers": [
+        1,
+        2,
+        4,
+        8,
+        16,
+        32,
+        43,
+        47,
+        48
+      ],
+      "in_window_gm_drain_cells_passed": 0,
+      "in_window_gm_drain_cells_total": 36
+    }
+  ],
+  "derivation": "One AIV, median worker-matched 32-to-128-call differential, averaged over rounds 1 and 2, at GM prefix bytes 8/16/32/40 for local copy bytes 128/512/1024/2048. Each retained round must have a positive increment, its 128-to-512-call slope must agree within 20%, and round 3 must validate within 20% of the derivation. All grid and output-size controls validate the shared per-width rate.",
+  "source_binding": {
+    "installed_and_rebuilt_elf_sha256": "5d068287c05220a3b5aff559a8c2c959fe63de9f585f2bb1b11ba6314b7a154b",
+    "compiler_check_path": "profiler_output/kernel_performance/microbench/ascend_910b/unified_grouped_merge_20261128/gating_static/compiler_checks/section_summary.json",
+    "compiler_check_sha256": "91ce36307c58ebcbd97e6ab75108ecc7595947d00b950a92532835d78c7c6f02",
+    "interpretation": "Exact rebuild and static reduced-width/omitted-copy controls bind the key1 source branch and establish that the original ID call affects generated code. The physical per-worker request is modeled from its source count. The issued machine operands were not observed."
+  }
+}

@@ -1,0 +1,46 @@
+# T-Head Zhenwu M890. Per GPU, decimal bytes and FLOP/s.
+# User-supplied rated scenario, 2026-12-21. No native launch or sustained-rate claim.
+# ICN 8-port, 64-chip switch scenario. Direction is user-specified.
+# T-Head M890 brief, p. 1: https://thead-marketing-public.oss-cn-hangzhou.aliyuncs.com/1784383481261/be3e07e25506b4eeec10d0d865275ad1.pdf
+# Tabulated FP4: 1660 TFLOP/s. Weight precision alone does not select FP4 arithmetic.
+hardware_id: thead_m890
+clock_domains: {}
+components:
+  - name: tensor_bf16
+    count: 1
+    type: compute
+    role: compute_tensor
+    scope: shared
+    capacity_per_second: 415000000000000
+  - name: tensor_fp8
+    count: 1
+    type: compute
+    role: compute_tensor_fp8
+    scope: shared
+    capacity_per_second: 830000000000000
+  - name: dram
+    count: 1
+    type: memory
+    role: dram
+    scope: shared
+    capacity_per_second: 3280000000000
+    size_bytes: 144000000000
+resource_groups: []
+memory_subsystem:
+  l2_partition_count: 1
+scheduling: {}
+# One endpoint shared by all peers. 800 GB/s bidirectional / 2.
+interconnect:
+  scale_up_link: icn_link
+  scale_up_domain_kind: reference_system
+  scale_up_max_devices: 64
+  scale_up_unidir_bw_GB_s: 400
+  # PCIe 5.0 x16 host interface. Interpret 128 GB/s as the duplex total.
+  host_pcie: {generation: 5, lanes: 16}
+  pcie_bw_bytes_s: 64000000000
+  parameter_source: user_supplied_2026_12_21_thead_m890_icn_link_bidirectional_and_m890_brief_p1_pcie5_x16
+features:
+  kernel_memory_model: roofline
+  kernel_dtype: bf16
+  async_output_release: self
+  parameter_source: user_supplied_2026_12_21_thead_m890_per_gpu

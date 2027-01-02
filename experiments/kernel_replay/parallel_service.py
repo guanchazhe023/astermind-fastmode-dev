@@ -91,7 +91,7 @@ def main():
                 )
                 del z
             else:
-                if not ep and d.tp == 8 and d.pp in (2, 4):
+                if not ep and d.tp == 8 and d.pp in (1, 2, 4):
                     if pool not in projections:
                         from shape_projection import ShapeProjection
 

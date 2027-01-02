@@ -1,6 +1,6 @@
 # Fast Mode 与 Decode 回放
 
-AsterMind 场景用 `compute_mode="fast_mode"` 进入 Huangjinwen 的 Decode 预测器。Detail 继续使用原来的计算流程。Fast 限 GLM-5.3 FP8、H200、vLLM 0.30、固定路由种子 20261225 和 SysPrism 5a4509d。旧的计算近似开关、内核表和环境变量 `ASTERMIND_PARALLEL`、`ASTERMIND_SYSPRISM_REPLAY` 不再选择预测器。
+本分支先看[集成配置与验证](INTEGRATION.md)。普通场景默认沿用 Explainable。以下说明对应实验入口或显式选用 `fast_backend="unsure"` 的场景。Detail 继续使用原来的计算流程。Fast 限 GLM-5.3 FP8、H200、vLLM 0.30、固定路由种子 20261225 和 SysPrism 5a4509d。旧的计算近似开关、内核表和环境变量 `ASTERMIND_PARALLEL`、`ASTERMIND_SYSPRISM_REPLAY` 不再选择预测器。
 
 先看 [共享 MoE 和连续 Decode 的短窗验证](SHARED_DECODE.md)。同构 TP 默认按批次统一专家负载。分段对照加 `--expert-scope stage`。详见 [Prefill 和 Mixed 结构复用](SHAPES.md)、[旧版 Attention 源码核对](ATTENTION_AUDIT.md) 和 [旧版 1～64 验证结果](VALIDATION64.md)。
 
@@ -19,7 +19,25 @@ bash "$K/run.sh" fast_mode /tmp/tp8.json --tp 8 --dp 1 --decode-tokens 5
 * 网络帧更新会使路径、容量和预算失效。共享链路仍逐次进入 ISLsim。独占链路的 `--private-trace` 实验按帧、PP 段和负载大小复用路径预算。
 * 查看 `cells.<id>.wave_plans.<pool>` 的 `builds` 和 `hits`。这是结构命中，不能当作 Batch 时延命中。`--reference` 仅用于同输入的全层验证。
 
-下文的 `--private-trace` 是静态 TP8、PP2/PP4 的请求轨迹实验选项，沿用相同的 Decode 计算方法。其网络假设和支持边界见[并行实验](PARALLEL.md)。
+下文的 `--private-trace` 支持 TP8、TP8×PP2 和 TP8×PP4。单星 TP8 还支持传入完整的轨道场景。多星的固定网络假设见[并行实验](PARALLEL.md)。
+
+## 单星 TP8 回放
+
+按下文完成环境配置后，在仓库根目录执行。每个 Cell 需要同星 8 张 H200，TP8、PP1、DP1、EP1，开启前缀缓存。沿用上面的 GLM-5.3 和软件版本。单批最多 8,192 Token，最多 64 条并发。单星保留星内通信，不产生 PP 星间流。Gateway 转发仍由 Engine 按场景中的网络和调度策略处理。
+
+```bash
+K=experiments/kernel_replay
+bash "$K/variant.sh" prepare ./tables/tp8 1 ./scenario.json
+bash "$K/variant.sh" scene ./tables/tp8 1 ./results/tp8 ./scenario.json
+```
+
+`scenario.json` 为 `build_scene(...).model_dump_json(exclude_none=True)` 的输出，包含请求和物理数据集路径。请在运行环境中生成或更新路径。此入口使用请求级时间线、首 Token 与剩余输出分开发送、摘要输出和连续 Decode。模型的普通 Fast 入口也可复用 Prefill 和 Mixed 模板，但仅执行上述命令或显式指定同等参数才开启整套加速。比较两次结果时保持输出发送方式一致。
+
+传入场景时，prepare 启动一个原生调度器读取实际 KV 页数，写入 `p1.blocks`。同一套表要求各副本的部署及调度配置一致。表载入时校验部署和源码签名。调整并发上限、单批 Token 预算或显存配置后请用新目录重新建表。
+
+静态地理样本可使用 `bash "$K/variant.sh" prepare ./tables/static 1` 和 `CELLS=16 bash "$K/variant.sh" replay ./tables/static 1 ./results/geo east 5-12`。该样例将会话固定分配到 Cell，默认表对应实测的 26,255 个 16 Token 页。
+
+`bash "$K/test_tp8.sh" ./results/tp8-check` 在新目录运行短回归。先用 78 层图核验代表层价格，再对照 TP8 和 TP8×PP4 的组批、时延和请求时间戳。稳定 Decode 测试比较时延摘要。调度对照使用同一 Fast 计算模型，不能替代整条负载的 Detail 精度测试。
 
 ## 环境和首轮配对
 

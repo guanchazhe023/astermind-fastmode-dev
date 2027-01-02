@@ -1,0 +1,279 @@
+{
+  "hardware_id": "ascend_910b",
+  "mechanism": "cann_v220_fp32_nd_row_reduction",
+  "software_revision": "cann_8.5.1",
+  "duration_unit": "ns_per_serial_call_per_aiv",
+  "source_boundary": "fp32_reduce_k8_src_k_align32_no_broadcast_with_final_pipe_v",
+  "covered_active_aivs": [
+    1,
+    24,
+    48
+  ],
+  "production_or_evaluation_duration_consumed": false,
+  "probe_source_sha256": "1d5d77ebce4a9841305a94f39b074d0be06ca065664ca5d17bc728a7e31c17b6",
+  "raw_source_sha256": {
+    "microbench/ascend_910b/sdk_row_reduce_v220_20261201/device_1e1c9bdc6/raw/trial1.csv": "8a7b5db502434189afe50132555ab5bd363b57e6a0ea8ef1701d9e26ee8ffdc7",
+    "microbench/ascend_910b/sdk_row_reduce_v220_20261201/device_1e1c9bdc6/raw/trial2.csv": "efd069ddfc2337962f64f90e17d34063d29957c5483cf21d5a56c4d9ae3be347",
+    "microbench/ascend_910b/sdk_row_reduce_v220_20261201/device_1e1c9bdc6/raw/trial3.csv": "71e9a686b5ca48f57b34a00026f597c94776193c2dc634b8ab271d8c3a131cb1",
+    "source_snapshots/ascend_910b_softmax_v220_8_5_1_20261201/manifest.json": "7ccd26fd23e242bd92cc3862d8aef2c51bfb0e7e6533376b694627a4318d2aea"
+  },
+  "cells": [
+    {
+      "rows": 1,
+      "columns": 512,
+      "max_ns": 60.546875,
+      "sum_ns": 71.11979166666667
+    },
+    {
+      "rows": 1,
+      "columns": 545,
+      "max_ns": 87.21354166666667,
+      "sum_ns": 98.89322916666666
+    },
+    {
+      "rows": 1,
+      "columns": 576,
+      "max_ns": 72.78645833333333,
+      "sum_ns": 84.453125
+    },
+    {
+      "rows": 1,
+      "columns": 3072,
+      "max_ns": 137.7734375,
+      "sum_ns": 171.09375
+    },
+    {
+      "rows": 1,
+      "columns": 6144,
+      "max_ns": 217.78645833333334,
+      "sum_ns": 277.7864583333333
+    },
+    {
+      "rows": 1,
+      "columns": 8192,
+      "max_ns": 271.1197916666667,
+      "sum_ns": 348.89322916666663
+    },
+    {
+      "rows": 2,
+      "columns": 2048,
+      "max_ns": 172.78645833333334,
+      "sum_ns": 216.09375
+    },
+    {
+      "rows": 2,
+      "columns": 4096,
+      "max_ns": 279.453125,
+      "sum_ns": 358.3333333333333
+    },
+    {
+      "rows": 3,
+      "columns": 1089,
+      "max_ns": 198.89322916666669,
+      "sum_ns": 236.11979166666666
+    },
+    {
+      "rows": 4,
+      "columns": 64,
+      "max_ns": 52.786458333333336,
+      "sum_ns": 60.546875
+    },
+    {
+      "rows": 4,
+      "columns": 193,
+      "max_ns": 107.23958333333333,
+      "sum_ns": 118.33333333333333
+    },
+    {
+      "rows": 4,
+      "columns": 256,
+      "max_ns": 108.88020833333333,
+      "sum_ns": 124.42708333333333
+    },
+    {
+      "rows": 4,
+      "columns": 511,
+      "max_ns": 166.66666666666666,
+      "sum_ns": 190.0
+    },
+    {
+      "rows": 4,
+      "columns": 512,
+      "max_ns": 105.546875,
+      "sum_ns": 128.88020833333334
+    },
+    {
+      "rows": 4,
+      "columns": 640,
+      "max_ns": 160.0,
+      "sum_ns": 190.0
+    },
+    {
+      "rows": 4,
+      "columns": 704,
+      "max_ns": 167.78645833333334,
+      "sum_ns": 200.0
+    },
+    {
+      "rows": 8,
+      "columns": 127,
+      "max_ns": 107.2265625,
+      "sum_ns": 116.11979166666667
+    },
+    {
+      "rows": 8,
+      "columns": 128,
+      "max_ns": 55.546875,
+      "sum_ns": 64.453125
+    },
+    {
+      "rows": 8,
+      "columns": 512,
+      "max_ns": 168.88020833333334,
+      "sum_ns": 207.78645833333334
+    },
+    {
+      "rows": 8,
+      "columns": 1024,
+      "max_ns": 357.7864583333333,
+      "sum_ns": 436.6666666666667
+    }
+  ],
+  "qualification": {
+    "maximum_relative_spread": 0.05,
+    "outcomes": [
+      {
+        "rows": 1,
+        "columns": 37,
+        "accepted": false,
+        "max_relative_spread": 0.09226932668329167
+      },
+      {
+        "rows": 1,
+        "columns": 512,
+        "accepted": true,
+        "max_relative_spread": 0.0004301075268816813
+      },
+      {
+        "rows": 1,
+        "columns": 545,
+        "accepted": true,
+        "max_relative_spread": 0.0005971931919975568
+      },
+      {
+        "rows": 1,
+        "columns": 576,
+        "accepted": true,
+        "max_relative_spread": 0.0003577817531304602
+      },
+      {
+        "rows": 1,
+        "columns": 3072,
+        "accepted": true,
+        "max_relative_spread": 0.00018903591682433414
+      },
+      {
+        "rows": 1,
+        "columns": 6144,
+        "accepted": true,
+        "max_relative_spread": 0.00011957431543713112
+      },
+      {
+        "rows": 1,
+        "columns": 8192,
+        "accepted": true,
+        "max_relative_spread": 0.006867736048410404
+      },
+      {
+        "rows": 2,
+        "columns": 2048,
+        "accepted": true,
+        "max_relative_spread": 0.0001507159005276153
+      },
+      {
+        "rows": 2,
+        "columns": 4096,
+        "accepted": true,
+        "max_relative_spread": 0.00014534883720924947
+      },
+      {
+        "rows": 3,
+        "columns": 1089,
+        "accepted": true,
+        "max_relative_spread": 0.00026188293832661564
+      },
+      {
+        "rows": 4,
+        "columns": 61,
+        "accepted": false,
+        "max_relative_spread": 0.09172413793103443
+      },
+      {
+        "rows": 4,
+        "columns": 64,
+        "accepted": true,
+        "max_relative_spread": 0.0014800197335964479
+      },
+      {
+        "rows": 4,
+        "columns": 193,
+        "accepted": true,
+        "max_relative_spread": 0.0019431624969637644
+      },
+      {
+        "rows": 4,
+        "columns": 256,
+        "accepted": true,
+        "max_relative_spread": 0.005650899958141482
+      },
+      {
+        "rows": 4,
+        "columns": 511,
+        "accepted": true,
+        "max_relative_spread": 0.009843750000000172
+      },
+      {
+        "rows": 4,
+        "columns": 512,
+        "accepted": true,
+        "max_relative_spread": 0.00040404040404047755
+      },
+      {
+        "rows": 4,
+        "columns": 640,
+        "accepted": true,
+        "max_relative_spread": 0.00041118421052631577
+      },
+      {
+        "rows": 4,
+        "columns": 704,
+        "accepted": true,
+        "max_relative_spread": 0.0010088468104920633
+      },
+      {
+        "rows": 8,
+        "columns": 127,
+        "accepted": true,
+        "max_relative_spread": 0.001121327651939856
+      },
+      {
+        "rows": 8,
+        "columns": 128,
+        "accepted": true,
+        "max_relative_spread": 0.0009376465072668031
+      },
+      {
+        "rows": 8,
+        "columns": 512,
+        "accepted": true,
+        "max_relative_spread": 0.00030840400925217636
+      },
+      {
+        "rows": 8,
+        "columns": 1024,
+        "accepted": true,
+        "max_relative_spread": 0.002176765267175529
+      }
+    ]
+  }
+}

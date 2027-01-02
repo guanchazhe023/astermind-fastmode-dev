@@ -2,6 +2,7 @@
 from dataclasses import asdict, replace
 from astermind.engine.clock import Time
 from astermind.engine.compute.executor_base import NetworkBatchExecutor
+from astermind.engine.compute.detail_schedule import RequestPlan
 from astermind.engine.compute.cell_compute import TimedPlan, predict_device_plan
 from astermind.engine.comm.operator import CommunicationOperator
 from astermind.engine.comm.native_intra import clear_native_contexts
@@ -20,6 +21,11 @@ class RuntimeBatchExecutor(NetworkBatchExecutor):
     local_programs = False
 
     def _publish_completed_batch(self, record, on_complete):
+        from ..energy import active
+        ledger = active.get()
+        if ledger is not None:
+            start, work = self._energy_pending.pop(record["pool_name"])
+            ledger.batch(self.cell_id, record, start, self.loop.now_s.ticks, work)
         self.records.append(record)
         on_complete(self.loop.now_s)
         if self._on_batch_complete is not None:
@@ -29,6 +35,11 @@ class RuntimeBatchExecutor(NetworkBatchExecutor):
                     pool_name="main",on_next_batch=None,replica_tokens=None,on_failure=None):
         if cell_id!=self.cell_id or pool_name in self._active:
             raise ValueError("invalid Cell or batch already in flight")
+        from ..energy import active
+        if active.get() is not None:
+            if not hasattr(self, "_energy_pending"):
+                self._energy_pending = {}
+            self._energy_pending[pool_name] = self.loop.now_s.ticks, getattr(components, "energy", None)
         if (isinstance(components, TimedPlan) and components.native
                 and (self.local_programs or (self.fast_summary and components.native.get("whole_cell"))
                      or (self.table_summary and components.native.get("ordered_path")))
@@ -62,6 +73,13 @@ class RuntimeBatchExecutor(NetworkBatchExecutor):
         if not state['alive']:
             return
         state['alive']=False
+        if hasattr(self, "_energy_pending"):
+            self._energy_pending.pop(state["pool"], None)
+            from ..energy import active
+            meter = active.get()
+            if meter is not None and self.cell_id in meter.cards:
+                meter.cell_total[self.cell_id]["unaccounted_batches"] += 1
+                meter.incomplete.update(meter.cell_owners[self.cell_id])
         # Cancellation callbacks may re-enter this method; mark terminal first.
         for identity in tuple(state['tasks']):
             if identity in getattr(self.comm,'tasks',{}):
@@ -88,6 +106,10 @@ class RuntimeBatchExecutor(NetworkBatchExecutor):
         isolated = state.get("isolated_isl")
         if isolated is not None:
             delta, estimate = isolated.quote(operator, self.loop.now_s)
+            from ..energy import active
+            ledger = active.get()
+            if ledger is not None and operator.bytes:
+                ledger.service(operator.participants, self.loop.now_s.ticks, (self.loop.now_s + delta).ticks)
             self.loop.schedule(self.loop.now_s + delta, 1, "comm:isolated_complete",
                                lambda: callback(estimate) if state["alive"] else None)
             return
@@ -119,6 +141,10 @@ class RuntimeBatchExecutor(NetworkBatchExecutor):
             else:
                 inputs = _plan_schedule_inputs(components)
                 predictions, external, native = predict_device_plan(components, execution, owners)
+            if hasattr(self, "_energy_pending") and isinstance(components, KernelPlan):
+                from .energy.meter import legacy_work
+                work = legacy_work(execution, components, predictions, owners)
+                self._energy_pending[pool_name] = state["origin"].ticks, work
         else:
             native = components.native
             if self.fast_summary or self.table_summary:
@@ -194,7 +220,9 @@ class RuntimeBatchExecutor(NetworkBatchExecutor):
             from .fast_mode.live import LiveSchedule
             if isinstance(plan.logical, LiveSchedule):
                 live = plan.logical
-        if (self.fast_summary and native) or live is not None:
+        if isinstance(plan, RequestPlan) and not native:
+            live = plan.logical
+        if ((self.fast_summary or isinstance(plan, RequestPlan)) and native) or live is not None:
             # Private request workers discard per-call records. No global
             # time advance until the usual completion event actually fires.
             def complete_local():
@@ -204,9 +232,11 @@ class RuntimeBatchExecutor(NetworkBatchExecutor):
                 clear_native_contexts(getattr(self.comm, 'network', None), self.cell_id,
                                       f'{self.cell_id}/{pool_name}/{step_id}/')
                 self._active.remove(pool_name)
-                self._publish_completed_batch(dict(step_id=step_id, pool_name=pool_name,
-                                                   cell_id=self.cell_id, status="completed",
-                                                   native_batch_duration_s=native.get("duration")), on_complete)
+                record = dict(step_id=step_id, pool_name=pool_name, cell_id=self.cell_id,
+                              native_batch_duration_s=native.get("duration"))
+                if not isinstance(plan, RequestPlan):
+                    record["status"] = "completed"
+                self._publish_completed_batch(record, on_complete)
                 if self._on_batch_boundary:
                     self._on_batch_boundary()
                 if on_next_batch:

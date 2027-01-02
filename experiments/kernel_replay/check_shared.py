@@ -10,18 +10,20 @@ from interval import install
 from layout import Layout, Native
 from project import Projection
 from ordered import critical
+from shape_projection import ShapeProjection
 
 
 def main(pp):
     check(Path.cwd())
     split_network()
     install()
-    layout = Layout(8, pp, block_count={2: 109941, 4: 286195}[pp])
+    layout = Layout(8, pp, block_count={1: 26255, 2: 109941, 4: 286195}[pp])
     engine = Projection(layout, batch_experts=True)
+    price = ShapeProjection(engine) if pp == 1 else engine
     oracle = Native(layout)
 
     def decode(width, base):
-        return [["decode", 1, base + i * 2441, 0, 1] for i in range(width)]
+        return [["decode", 1, base + i * (480 if pp == 1 else 2441), 0, 1] for i in range(width)]
 
     cases = [
         decode(24, 8500),
@@ -35,9 +37,11 @@ def main(pp):
         decode(1, 15) + [["prefill", 8191, 0, 0, 0]],
         decode(1, 16) + [["prefill", 8191, 8191, 0, 0]],
     ]
+    if pp == 1:
+        cases.extend(decode(1, n) + [["prefill", 301, 140, 0, 1]] for n in (17, 18))
     for i, rows in enumerate(cases):
         seq = 66403 + i
-        actual = engine(rows, seq)
+        actual = price(rows, seq)
         if i in (1, 5):
             recipe = engine.by_width[len(rows)]
             draws, recipe.draws = recipe.draws, None
@@ -68,7 +72,7 @@ def main(pp):
 def check_catalog(pp, table):
     from catalog import load
 
-    layout = Layout(8, pp, block_count={2: 109941, 4: 286195}[pp])
+    layout = Layout(8, pp, block_count={1: 26255, 2: 109941, 4: 286195}[pp])
     projection = Projection(layout, batch_experts=True)
     meta = load(table, projection)
     if meta["widths"] != list(range(1, 65)):

@@ -1,0 +1,75 @@
+{
+  "schema_version": "midlayer.ascend.aic_mte2_paged_gqa128_stride.v1",
+  "hardware_id": "ascend_910b",
+  "software_revision": "cann_8.5.1",
+  "mechanism": "aic_gm_to_l1_nd2nz_strided_completion",
+  "duration_unit": "ns_per_descriptor_per_aic",
+  "production_or_evaluation_duration_consumed": false,
+  "measurement_scope": {
+    "dtype": "bf16",
+    "rows": 128,
+    "columns": 128,
+    "source_row_stride_elements": 1024,
+    "active_aic_groups": [
+      19,
+      24
+    ],
+    "modes": {
+      "serial_completion": 0,
+      "two_buffer_stream": 1
+    },
+    "footprint_bytes": 536870912,
+    "iterations": 20000,
+    "trials": 4,
+    "order": "alternating_forward_reverse"
+  },
+  "parameters_ns": {
+    "serial_duration_by_active_aic_group": [
+      319.3005,
+      323.4993333335
+    ],
+    "stream_duration_by_active_aic_group": [
+      247.6225,
+      250.7621666665
+    ]
+  },
+  "stability_gate": {
+    "maximum_cross_trial_spread_pct": 3.0150281631253346,
+    "maximum_position_balance_error_pct": 2.8830730509347786,
+    "limit_pct": 20.0,
+    "passed": true
+  },
+  "validation_controls": [
+    {
+      "source_row_stride_elements": 128,
+      "serial_duration_ns": [
+        521.6008333330001,
+        543.161666667
+      ],
+      "stream_duration_ns": [
+        417.672166667,
+        506.5055
+      ]
+    },
+    {
+      "source_row_stride_elements": 4096,
+      "serial_duration_ns": [
+        309.491,
+        312.79033333300004
+      ],
+      "stream_duration_ns": [
+        238.571,
+        240.3771666665
+      ]
+    }
+  ],
+  "provenance": {
+    "measurement_baseline_commit": "51b63a37aa830479e4fea8d6a275e5a8e0aae83f",
+    "source_snapshot_sha256": "bb5475c0c345992f3c4046b79177ef6017c2f38854f601be3c6c1d032286e6ac",
+    "binary_sha256": "db1b309533837576e56cef066f5fbcd54123cac94ab7fb17a6d6fd0b0bdfc206",
+    "raw_path": "profiler_output/kernel_performance/microbench/ascend_910b/paged_gqa19_20261201/raw.csv",
+    "raw_sha256": "3bd5130d51279fa16dff30bc4b0132a00cc1297571fb3e6a3c362964d7cc3860",
+    "physical_device_id": 6,
+    "container": "yxh_midlayer_serving_910b1"
+  }
+}

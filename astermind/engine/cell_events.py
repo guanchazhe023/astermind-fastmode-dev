@@ -21,6 +21,7 @@ class CellRequest:
     session_id: str | None = None
     context_id: str | None = None
     parent_context_id: str | None = None
+    history_limit: int | None = None
 
     def __post_init__(self):
         if not isinstance(self.request_id, str) or not self.request_id:

@@ -1,0 +1,86 @@
+{
+  "purpose": "Measure the effect of input address span with fixed branch-free SM90 instructions, allocations, numerical output and five full-input warm calls before every measured call.",
+  "resource_request": {
+    "reservation": "h200-fixed-binary-address-span-20261201-10",
+    "gpu_model": "NVIDIA H200 SXM",
+    "devices": 1,
+    "estimated_seconds": 240,
+    "max_seconds": 480,
+    "max_gpu_hours": 0.13334,
+    "max_usd": 1.2,
+    "retries": 0,
+    "persistent_storage": false
+  },
+  "metrics": [
+    "lts__t_sectors_op_read.sum",
+    "lts__t_sectors_op_write.sum",
+    "dram__bytes_read.sum",
+    "dram__bytes_write.sum",
+    "smsp__warps_eligible.avg.per_cycle_active",
+    "smsp__warps_active.avg.per_cycle_active",
+    "smsp__warp_issue_stalled_long_scoreboard_per_warp_active.pct",
+    "sm__pipe_tensor_cycles_active.avg.pct_of_peak_sustained_active",
+    "sm__cycles_active.avg",
+    "sm__cycles_elapsed.avg"
+  ],
+  "cache_control": "none",
+  "clock_control": "none",
+  "measurements": [
+    {
+      "replay": "kernel",
+      "order": [
+        "forward",
+        "reverse"
+      ]
+    },
+    {
+      "replay": "application",
+      "order": [
+        "reverse",
+        "forward"
+      ]
+    }
+  ],
+  "domain": {
+    "torch": "2.13.0+cu129",
+    "allocator": "native",
+    "input_and_output_bytes_each": 262144,
+    "parent_bytes": 2097152,
+    "retained_power_warmup_bytes_each": 33554432,
+    "power_warmup_buffers": 3,
+    "power_warmup_gemms": 1000,
+    "operand_warmups": 5,
+    "grid": 128,
+    "block": 128,
+    "word_bytes": 4,
+    "forward": [
+      "first_vector",
+      "full"
+    ],
+    "reverse": [
+      "full",
+      "first_vector"
+    ],
+    "first_vector_bytes_per_input": 16,
+    "full_bytes_per_input": 262144,
+    "full_index_mask": 16383,
+    "first_vector_index_mask": 0
+  },
+  "checks": [
+    "Compile for SM90 and verify two ordinary LDG.E.128 instructions and a single STG.E.128. All threads use the runtime index mask for both input addresses and the unmasked index for the output. The executed instruction sequence is shared by both address spans.",
+    "Validate all 65536 output words against a CPU reference in every cell. Verify the three non-overlapping allocations in one 2 MiB native PyTorch segment, the three retained 32 MiB warmup segments, runtime, stream, 128 x 128 launch geometry and five full-range warmups in both orders.",
+    "Report full minus first-vector counts for HBM and all-source L2 reads and writes, with pass counts and backed-up bytes. The full target accesses 524288 unique input bytes, the folded target accesses 32. Distinguish observed counter differences from attributable input bytes. Replay and process order remain explicit.",
+    "Keep partial results on any failure. The experiment does not establish per-allocation residency in the original production profiles."
+  ],
+  "sha256": {
+    "vector_replay_input_span.cu": "98c5c89a982df10512d41f4cdd6ad620ec53887dfe9c7337c80a8ed66b7360a3",
+    "vector_replay_input_span_driver.py": "b601ef7bb42a2063a0c5477f30230b24593b6de6f754e86f3e7e0e8753c57cdd",
+    "vector_replay_input_span_analysis.py": "10b40a6698f82c1bbcdd93dd61d9ce12b94608d91eb2542b95944a185102e358",
+    "vector_replay_input_span_modal_runner.py": "73ac3c49bead37291757131884b725a92dbbbb131fb938abaccc1e89de0f0ea2",
+    "vector_replay_instruction_alloc.py": "388fcb3ca9478461f2178b1d30946a01f3d9fa06ba8bdb748eb9e4f9cbcb12ac",
+    "vector_replay_instruction_span_analysis.py": "e4d2a237e7708d706456948f342ce599ca6589c8abfca3c9eb9e3cab9db87b96",
+    "vector_replay_instruction_span_modal_runner.py": "f8144b929cdb153c25c5478d8739df17d59687e2f3c223478225ad83fd42e6f9",
+    "vector_replay_cache_state_modal_runner.py": "487e205c13438e1447531594243cb10dd24e0a2f47dddcd243567855ea0cf5b7",
+    "vector_replay_allocation_parents_analysis.py": "0ef829d1cdace9ec0d10822ae55b457177ebaced778224f307bfd9c108486c0c"
+  }
+}

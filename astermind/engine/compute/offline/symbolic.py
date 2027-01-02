@@ -15,6 +15,15 @@ class TokenRuns:
     def __len__(self):
         return self.ends[-1] if self.ends else 0
 
+    def prefix(self, n):
+        if not 0 <= n <= len(self):
+            raise ValueError("invalid prefix length")
+        at = bisect_right(self.ends, n)
+        ends = self.ends[:at]
+        if n and (not ends or ends[-1] != n):
+            ends += (n,)
+        return TokenRuns(ends, self.labels[:len(ends)])
+
     def extend(self, context, kind, first, count):
         if not count:
             return self

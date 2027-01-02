@@ -1,0 +1,59 @@
+# NVIDIA B300 SXM. Per GPU, decimal bytes and FLOP/s.
+# User-supplied rated scenario, 2026-12-21. No native launch or sustained-rate claim.
+# HGX B300 compute. Use the supplied 268 GB and 7.75 TB/s as given.
+# Platform reference: https://www.nvidia.com/en-us/data-center/hgx/
+# Tabulated FP4: 13500 TFLOP/s. Weight precision alone does not select FP4 arithmetic.
+hardware_id: nvidia_b300
+clock_domains: {}
+components:
+  - name: tensor_bf16
+    count: 1
+    type: compute
+    role: compute_tensor
+    scope: shared
+    capacity_per_second: 2250000000000000
+  - name: tensor_fp16
+    count: 1
+    type: compute
+    role: compute_tensor_fp16
+    scope: shared
+    capacity_per_second: 2250000000000000
+  - name: tensor_fp8
+    count: 1
+    type: compute
+    role: compute_tensor_fp8
+    scope: shared
+    capacity_per_second: 4500000000000000
+  - name: vector_fp32
+    count: 1
+    type: compute
+    role: compute_fma
+    scope: shared
+    capacity_per_second: 75000000000000
+  - name: dram
+    count: 1
+    type: memory
+    role: dram
+    scope: shared
+    capacity_per_second: 7750000000000
+    size_bytes: 268000000000
+resource_groups: []
+memory_subsystem:
+  l2_partition_count: 1
+scheduling: {}
+# One endpoint shared by all peers. 1800 GB/s bidirectional / 2.
+interconnect:
+  scale_up_link: nvlink5
+  scale_up_domain_kind: reference_system
+  scale_up_max_devices: 8
+  scale_up_unidir_bw_GB_s: 900
+  # Reference CPU-to-GPU port, PCIe 5 x16. One direction after 128b/130b coding.
+  # https://www.supermicro.com/en/products/system/gpu/8u/as-8126gs-nb3rt
+  host_pcie: {generation: 5, lanes: 16}
+  pcie_bw_bytes_s: 63015384615.38461
+  parameter_source: user_supplied_2026_12_21_nvidia_b300_nvlink5_bidirectional
+features:
+  kernel_memory_model: roofline
+  kernel_dtype: bf16
+  async_output_release: self
+  parameter_source: user_supplied_2026_12_21_nvidia_b300_per_gpu

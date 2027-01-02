@@ -1,0 +1,153 @@
+{
+  "hardware_id": "nvidia_h200",
+  "production_or_evaluation_duration_consumed": false,
+  "metadata_path_cycles": {
+    "partial": 352.0,
+    "finish": 430.0,
+    "empty": 332.0,
+    "prologue": 550.0,
+    "suffix": 167.0
+  },
+  "vector_group_cycles": {
+    "8": 410.75,
+    "16": 401.5
+  },
+  "evidence": {
+    "source": "microbench/nvidia_h200/memory/lsu/record_store_and_vector_return.cu",
+    "source_sha256": "452c037799e77a28e13f09f2cfcc2bb9ec2a1d50b44c319e201cdeefd7d30b25",
+    "raw": "profiler_output/kernel_performance/microbench/nvidia_h200/flashmla_operand_services_20261207",
+    "binary_sha256": "e1194d1703aa6479a686ad0937fc05bfdf9cc356fdbab237d331e61f632eade2",
+    "sass_sha256": "69fa85e72945332f91a9ebe00ce69a8e23ca4338e6bd29f76257b3d4617376db",
+    "csv_sha256": "140b788a827d4bbe28cc547853153a9543248d091b1dca69aa8f437aecc59a1d",
+    "reduction_script": "reduce_capture.py",
+    "reduction_sha256": "be13b5dab75f6887348e5f53f017ffd90931a38705fc69a5a62a1c11f02b05b4",
+    "prior_metadata_reference": "microbench/nvidia_h200/references/flashmla_metadata_record_walk_sm90.json",
+    "prior_metadata_reference_sha256": "f87c6f1c73614720d0aa5de94aed454c94ebdbee46c30146a878717e0170fc43",
+    "compiled_main_combine_reference": "microbench/nvidia_h200/references/flashmla_splitkv_dependencies_sm90.json",
+    "compiled_main_combine_reference_sha256": "b94c84a70360d2fdf140b846dad6048580ee862377b10eef103be2cd25615902",
+    "source_release_cycles_uint32_uint64_uint128": [
+      12.0,
+      14.0,
+      18.0
+    ],
+    "metadata": "The one-lane loops with no store, STG, STG.64 and STG.128 all encode 24 issue cycles with an identical taken loop backedge. Each store acquires a read barrier and waits two issue cycles later before overwriting its source. All 24 trials at 64, 256, and 512 iterations give 30, 40, 42, and 46 cycles per iteration. The three WAR times are two cycles plus the difference from the control. Replay the compiled B1 fixed-width-2048 record paths with those WAR times and 23-cycle LDS. Add the prologue and epilogue along the non-asserting fixed-top-k path, then apply the regular-parameter and branch-pair controls below.",
+    "vector": "After a separate device writer prepares the input, each of eight warps reads four coalesced default-cache 128-bit vectors per lane. Consecutive loads issue at four-cycle spacing. The predicated timestamp follows use of all sixteen words. Subtract the same warp's register-only checksum and clock interval. Take the warp median per launch then the median of 24 trials. The synthetic producer and consumer use separate launches. The reference is the first-load to group readiness estimate; it competes with the modeled staggered issue, port and scalar L2 latency bound. Applies to eight or sixteen CTAs with eight active warps, one 512-float row per warp. Memory placement and the compiler's exact native interleaving remain approximate.",
+    "parameter_and_branch_controls": [
+      {
+        "source": "microbench/nvidia_h200/memory/lsu/single_lane_parameter_and_branch.cu",
+        "source_sha256": "86cc3c4fc6bb3dd0a7f46d915709835a6c7936ed39075f7eaa6af2dd8c0ef83e",
+        "raw": "profiler_output/kernel_performance/microbench/nvidia_h200/flashmla_parameter_branch_20261207",
+        "csv_sha256": "b8199b900d9375055830e8c25492e0477a70af95504bd0280ae237cdcbae4ca9",
+        "binary_sha256": "1ffaa2d269c5a80046043d9158d3685af6b62466770e05ddcb13ee5aba22cebb",
+        "sass_sha256": "dd29e0e00344b08227d22190325b24d897f714c8cb3153e8c4b8dc86e86c37ea"
+      },
+      {
+        "source": "microbench/nvidia_h200/memory/lsu/warm_parameter_read.cu",
+        "source_sha256": "419b1838b9e23f9e9a8e9ac7685ca6ab918684eac4b009ef6be1e1b4e6651b64",
+        "raw": "profiler_output/kernel_performance/microbench/nvidia_h200/flashmla_parameter_branch_20261207/regular_warm",
+        "csv_sha256": "a67bd6ad78b953f5f5242f3a28fe716cea1bb4be92f065985de1f2f0fb215646",
+        "binary_sha256": "f898357edc8a577a0c942d520ec82e8fdda8c23049abd245b1c845e2e822af58",
+        "sass_sha256": "85e329ad35e49b623811da4233f2b51b339da431e26015ab69a6d2f465a29ecb"
+      }
+    ],
+    "parameter_and_branch_reduction": "profiler_output/kernel_performance/microbench/nvidia_h200/flashmla_parameter_branch_20261207/reduce_capture.py",
+    "parameter_and_branch_reduction_sha256": "7d06c9acda2fa4f33a725e2cd017ff60270d22119f9faa8b8906774addd024a5",
+    "regular_parameter_read_cycles": 25,
+    "reconvergence_pair_cycles": 8,
+    "parameter_and_branch_composition": "An active lane reads a kernel parameter using the immediate bank-zero LDC instruction, consumes the result and then reads the same or another parameter region. The decoded clock-to-issue and result-to-clock costs leave 25 cycles to the dependent use for 32- and 64-bit LDC in the previously read 16-byte region and 93 cycles for a different region. Apply the warm 25-cycle result only to regular LDC scoreboard waits. ULDC, initial cold parameter fetch and cache capacity effects retain their encoded schedule. Two one-lane conditional dispatches and one direct-skip control compare a BSSY/BRA/BSYNC path to straight-line arithmetic. All three give an eight-cycle increment above encoded issue stalls and backedge service on the taken path. The direct-skip control also gives eight cycles on fallthrough. The additional unconditional branch in the full diamond varies and stays unpriced. Use the eight-cycle increment once at each of the record loop's two BSYNC joins.",
+    "bulk_vector_recurrence": {
+      "raw": "profiler_output/kernel_performance/microbench/nvidia_h200/flashmla_operand_services_20261207/bulk_to_vector",
+      "source_sha256": "d395d9f650ea785a729df0e14a21781acce0b1fb702176aac5876016a8ff9eb3",
+      "binary_sha256": "d0e13997f9803832744c4e6c7af52e830cc392c7edfa005bbc2c88a9ec31a6b1",
+      "sass_sha256": "70feb53aa381bd45bba36435aa21f49e76c7a137baf8bcc4e5cafb2f442f803b",
+      "raw_gzip_sha256": "151189044e64370e647e22494abe4d737eec1b93274ff894c51586fb313f2a0c",
+      "sweeps": {
+        "8": {
+          "bulk_only": {
+            "8": {
+              "cycles": 3655,
+              "ns": 1856
+            },
+            "24": {
+              "cycles": 10789,
+              "ns": 5440
+            },
+            "32": {
+              "cycles": 14450,
+              "ns": 7296
+            },
+            "48": {
+              "cycles": 21415,
+              "ns": 10816
+            },
+            "cycles_per_slab": 444.0
+          },
+          "reader_hot": {
+            "8": {
+              "cycles": 3661,
+              "ns": 1856
+            },
+            "24": {
+              "cycles": 9959,
+              "ns": 5024
+            },
+            "32": {
+              "cycles": 13079,
+              "ns": 6624
+            },
+            "48": {
+              "cycles": 19374,
+              "ns": 9792
+            },
+            "cycles_per_slab": 392.825
+          }
+        },
+        "16": {
+          "bulk_only": {
+            "8": {
+              "cycles": 4087,
+              "ns": 2080
+            },
+            "24": {
+              "cycles": 11114,
+              "ns": 5632
+            },
+            "32": {
+              "cycles": 14626,
+              "ns": 7424
+            },
+            "48": {
+              "cycles": 21751,
+              "ns": 11008
+            },
+            "cycles_per_slab": 441.6
+          },
+          "reader_hot": {
+            "8": {
+              "cycles": 3683,
+              "ns": 1888
+            },
+            "24": {
+              "cycles": 10023,
+              "ns": 5088
+            },
+            "32": {
+              "cycles": 13153,
+              "ns": 6656
+            },
+            "48": {
+              "cycles": 19473,
+              "ns": 9856
+            },
+            "cycles_per_slab": 394.75
+          }
+        }
+      },
+      "method": "The producer writes disjoint shared-to-global slabs using eight 2-KiB cp.async.bulk stores per issuing warp. Each subsequent eight-warp CTA loads four aligned 128-bit vectors per lane and performs fixed dependent arithmetic. The independent loop excludes LSE, shared scales, address preparation, PDL acquire, epilogue, masking and softmax. The 8- and 16-CTA controls each use 8, 24, 32, and 48 slabs and 15 alternating paired trials. For each cell take median of per-trial slowest warp cycles. Difference of the two endpoint cells divided by 40 removes fixed entry/exit. Select the freshly bulk-written path because partial O is produced by the preceding grid, and apply this as a competing interval on subsequent split prefetch only. The 24/32 intermediate lengths and a repeat-reader path check the physical scope. All output words were verified."
+    }
+  },
+  "bulk_written_vector_recurrence_cycles": {
+    "8": 444.0,
+    "16": 441.6
+  }
+}

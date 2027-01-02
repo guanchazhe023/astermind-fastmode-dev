@@ -1,4 +1,4 @@
-"""Serial intra-Cell communication on a fixed 2 x TP8 placement.
+"""Serial intra-Cell communication on a fixed TP8 placement.
 
 PP is two waves. Every wave starts eight distinct flows concurrently on
 the projected paths. The shared external network stays in the parent engine.
@@ -38,13 +38,14 @@ def makespan(allocator, capacities, budgets, size, audit=None):
 
 class Wire:
     def __init__(self, worker, cfg):
-        self.frame = worker.transport.private
+        self.frame = getattr(worker.transport, "private", None)
         places = sorted(worker.backend.compute.network.placements, key=lambda x: x.rank)
         self.devices = tuple(x.gpu_device_id for x in places)
         owners = [x.satellite_id for x in places]
         self.pp = pp = cfg["pp"]
         if (
-            len(set(self.devices)) != 8 * pp
+            (pp > 1 and self.frame is None)
+            or len(set(self.devices)) != 8 * pp
             or len(set(owners)) != pp
             or [x.rank for x in places] != list(range(pp * 8))
             or any(len(set(owners[j : j + 8])) != 1 for j in range(0, len(owners), 8))
@@ -64,10 +65,12 @@ class Wire:
 
     def quote(self, n, logits):
         p = self.frame
-        c = p.runtime
-        if c.tasks or c.active or c.flows or c.isl.usage or c.closed:
-            raise RuntimeError("active background traffic in reserved Cell domain")
-        version = p.state_version()
+        if p is not None:
+            c = p.runtime
+            if c.tasks or c.active or c.flows or c.isl.usage or c.closed:
+                raise RuntimeError("active background traffic in reserved Cell domain")
+        # A single TP group has fixed local rings and no inter-stage flows.
+        version = p.state_version() if p is not None else None
         if self.version != version:
             self.cache.clear()
             self.pp_budgets.clear()

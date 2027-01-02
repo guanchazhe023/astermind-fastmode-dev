@@ -18,7 +18,7 @@ def select_request_paths(sim):
     if cfg.timeline_granularity == "batch":
         return None
     summary = getattr(sim, "_fast_summary", None)
-    if (cfg.compute_mode not in ("fast_mode", "detail_mode", "kernelplan_mode", "kernel_lut_mode") or cfg.compute_placement == "engine"
+    if (cfg.compute_placement == "engine"
             or sim.host.controller or sim.executor.boundary_listeners
             or getattr(summary, "on_step", None) is not None
             or any(not hasattr(c, "supports_cell_compute") or not c.supports_cell_compute()
@@ -60,6 +60,9 @@ class RequestDriver:
         self.group_outputs = False
         self.summary = getattr(sim, "_fast_summary", None)
         self.pending_inputs = Counter()
+        self.sysprism_requests = any(
+            getattr(getattr(cell, "execution", None), "sysprism_detail", None) is not None
+            for cell in sim.cells.values())
         self.lookahead = (sim.config.compute_mode == "fast_mode" and len(sim.cells) > 1
                           and getattr(sim.config, "fast_cell_lookahead", False)
                           and getattr(sim.config, "fast_isl_scope", "cell") == "cell")
@@ -79,16 +82,19 @@ class RequestDriver:
             from .compute.offline.summary import _CountOnly
             from .simulation import Simulation
             self.group_outputs = (type(sim) is Simulation and sim.config.output_delivery == "first_then_rest"
+                                  and not sim.config.needs_visible_boundary
                                   and type(sim.outputs) is _CountOnly and sim.outputs.discard_rows
                                   and getattr(sim.outputs, "count_only", False) and type(self.host.log) is _CountOnly
                                   and self.host.log.discard_rows and "_output" not in vars(sim))
             policy = sim.network.communication_policy
             if type(policy) is RuntimeCommunication:
-                policy.prepare_fast_frames()
+                # Keep live link allocation and public event ordering for SysPrism.
+                policy.prepare_fast_frames(public_events=self.sysprism_requests)
                 if policy.shared_bandwidth and getattr(sim.config, "fast_isl_scope", "cell") == "cell":
                     from .compute.fast_mode.cell_isl import CellFrames
                     self.cell_frames = CellFrames(policy, sim.cells)
-                elif policy.shared_bandwidth and self.host._integer_keys:
+                elif (not self.sysprism_requests and policy.shared_bandwidth and self.host._integer_keys
+                      and not sim.config.needs_visible_boundary):
                     from .compute.fast_mode.idle_windows import IdleWindows
                     from .compute.fast_mode.wave_windows import WaveWindows
                     self.idle_windows = IdleWindows(policy)
@@ -209,7 +215,8 @@ class RequestDriver:
         self.counts.update(packet["counts"])
         cell._kv_bytes, cell._blocked = packet["kv"], packet["blocked"]
         updates = packet.get("sessions")
-        if updates or key in getattr(self.sim.config, "cell_power", {}):
+        if (updates or key in getattr(self.sim.config, "cell_power", {})
+                or getattr(self.sim, "gateway_reports", None) is not None):
             publish_energy = self._power_changed(key, packet)
             def publish():
                 cell.active_ticks = packet["active_ticks"]
@@ -346,22 +353,6 @@ class RequestDriver:
                            max_model_len=cell.max_model_len, stream_outputs=not self.deliver_on_completion)
             if getattr(self, "group_outputs", False):
                 options["group_outputs"] = True
-            if (getattr(self.sim.config, "fast_stable_decode", False)
-                    and self.sim.config.compute_mode == "fast_mode"):
-                options["stable_decode"] = True
-                options["decode_burst"] = getattr(self.sim.config, "fast_decode_burst", True)
-            window = getattr(self.sim.config, "fast_decode_reuse_window", 0)
-            if window > 1:
-                options["decode_reuse_window"] = window
-            table = getattr(self.sim.config, "fast_decode_table", None)
-            if table or (table is None and window > 1):
-                options.update(decode_table=True,
-                               kv_width=getattr(self.sim.config, "fast_decode_kv_bucket", 512),
-                               batch_width=getattr(self.sim.config, "fast_decode_batch_bucket", 4))
-            if getattr(self.sim.config, "fast_prefill_reuse", False):
-                options["prefill_reuse"] = True
-            if getattr(self.sim.config, "fast_wide_batch_reuse", False):
-                options["wide_batch_reuse"] = True
             inputs = self.arrivals.pop(key, ())
             replies = self.replies.pop(key, ())
             if getattr(self, "cell_frames", None) is not None:

@@ -1,0 +1,43 @@
+{
+  "hardware_id": "nvidia_h200",
+  "production_or_evaluation_duration_consumed": false,
+  "domain": {
+    "threads": 128,
+    "ctas": 256,
+    "slots": 4,
+    "weight_tile_rows": 32,
+    "panel_bytes_per_row": 128,
+    "row_stride_bytes": 6144
+  },
+  "services": {
+    "first_shared_pair_ns": 110.88574225,
+    "later_shared_b_ns": 32.691016250000004,
+    "later_shared_a_ns": 34.8476565,
+    "broadcast_scale_ns": 113.50917975,
+    "dependent_hmma_ns": 14.9702148125,
+    "cold_weight_bytes_per_s": 4096027777966.159
+  },
+  "evidence": {
+    "folder": "profiler_output/kernel_performance/microbench/nvidia_h200/glm_w1_ordinary_copy_20261207",
+    "sources": {
+      "copy.cu": "d55554a0fd0a2f382cf8c0507ba6c20c99675fce576e9c263f0ee13adef24bd0",
+      "copy.sass": "ae29ed2e58bffa8e546ec4028cf6cededac42bb395f3878d2c9b383e7169e2df",
+      "capture.json": "0c1bb7db62b136e4521d82a37550af52b899cc2e950696b448a76100e99962fd",
+      "registration.json": "1a6538af3a12cc4a4f26144b4b17d48904291e4830a708fcc1745e6d27034074",
+      "readiness/copy.cu": "bf2e72d319c89408d4d214666632dee7abd90b6e8e70d6718e94b1d25c6f2a26",
+      "readiness/copy.sass": "9c519c440604c6187229ab70e9ad3bea648186300cdd80092d173b411e6789b5",
+      "readiness/capture.json": "a452d67f1ad4b106ca4a95152ab5a741cf7d303ed44c7befbf7eb855918ebb5b",
+      "readiness/registration.json": "40660e7a702532bea7ad2e9a71a2925f711cd516a410b8e3c9aa71ea60ee1fa5",
+      "shared_return/copy.cu": "c1784a350a9cc26788544ebd77ffa2939562f1a5ff09b0bb5e9ae015c6cb7787",
+      "shared_return/copy.sass": "577d390a7c1eb40de1206efe15c3c8d2ba0bc979062377aa19c225a0585b52c4",
+      "shared_return/capture.json": "7422a2714f653a07a7db33f9add50ebafbb5b1434c13bc782ef53e286675b793",
+      "shared_return/registration.json": "c3615664207f162c8c502b13e9e1759abfde347ea34f227d32a71fe9c67cb23c",
+      "dependent_return/copy.cu": "92ed81ed8f5f96bf5f6df2d6d872fcd3dd8f4f53f305b7d91db115041b4c3bc2",
+      "dependent_return/copy.sass": "7260d68dbe5b29947c1fd04f4721e00b091d513ed4ee8311455df2b5399a57b6",
+      "dependent_return/capture.json": "49aa386a7953450eaedd4239d207e741ceddb6dd36513d2700ff65d1fcb4e8f0",
+      "dependent_return/registration.json": "cafee093185a8fe38f5cfbba7ac591022df5422cc7d462b74fe32ebae547faf1"
+    },
+    "aggregation": "Two process medians of mean per-warp globaltimer interval across measured interior panels; empty timer pair removed. Delayed shared load addresses include the prior pair result and marker. Four vs eight register HMMA difference removes setup. Selected copy bandwidth uses the additional B payload from 24 to 48 panels divided by additional device span.",
+    "scope": "No expert routing, full operator timing, scale multiply or output projection in these services. First shared pair includes the post-barrier arrival condition; later returns carry the live preceding read. Scalar control uses one predicated activation address and one broadcast weight address; the duplicate weight read was compiler-coalesced. Shared operand checks, timer-dependent address and differing dynamic clocks limit transfer precision."
+  }
+}

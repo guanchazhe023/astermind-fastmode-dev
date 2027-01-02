@@ -1,0 +1,81 @@
+{
+  "schema_version": 1,
+  "artifact_type": "production_kernel_launch_geometry",
+  "hardware_id": "nvidia_h200",
+  "workload": "glm53_fp8_tp2_dp4_ep8_full_graph_decode_4x4_q1_mtp_off",
+  "software_stack": {
+    "vllm": "0.30.0",
+    "image": "vllm/vllm-openai@sha256:ad78b2a8b0eaa8f9da1b9a81dcf38395213c754d2dc795456da3e09b8cb327d2",
+    "checkpoint_revision": "ba32f8c19c8738e2c57c71798c601d477a7bf844"
+  },
+  "production_or_evaluation_duration_consumed": false,
+  "duration_columns_read": false,
+  "extractor": "microbench/nvidia_h200/operators/launch_geometry/glm_decode_flashmla.py",
+  "extractor_sha256": "15d9bd67c400309bcdd53aba69553b59cfa1ee4c8be4c316a12c92405196841e",
+  "windows": [
+    {
+      "window": "balanced_full_decode",
+      "source_sqlite": "serving/nvidia_h200/glm53_dp4_nsys_capture_20261206/decode.sqlite",
+      "source_sqlite_sha256": "1a5572a46845e27748761cbf31854412c205e8141e8f9c67fe1edc28037c0338",
+      "measurement_plan_sha256": "9fc9ffc26e12dcf70a48d90df240ebd5424740ff95814f712a4cac76ddeb1a56",
+      "server_log_sha256": "7b3fd5945766220f06c77c869c98c9e73ee50c04787a5aed49a3b5638265ee18"
+    }
+  ],
+  "devices": [
+    "NVIDIA H200 (0)",
+    "NVIDIA H200 (1)",
+    "NVIDIA H200 (2)",
+    "NVIDIA H200 (3)",
+    "NVIDIA H200 (4)",
+    "NVIDIA H200 (5)",
+    "NVIDIA H200 (6)",
+    "NVIDIA H200 (7)"
+  ],
+  "distinct_kernel_count": 2,
+  "kernels": [
+    {
+      "operator": "attention_combine",
+      "kernel_name": "void smxx::decode::flash_fwd_mla_combine_kernel<cutlass::bfloat16_t, (int)512, (int)8, (int)160, (int)256>(CombineParams)",
+      "distinct_geometry_count": 1,
+      "geometries": [
+        {
+          "grid": [
+            4,
+            1,
+            8
+          ],
+          "block": [
+            256,
+            1,
+            1
+          ],
+          "launch_count_by_window": {
+            "balanced_full_decode": 19500
+          }
+        }
+      ]
+    },
+    {
+      "operator": "attention_main",
+      "kernel_name": "void sm90::decode::sparse::flash_fwd_splitkv_mla_fp8_sparse_kernel<sm90::decode::sparse::KernelTemplate<(ModelType)0, (int)64>, sm90::decode::sparse::KernelTemplate<(ModelType)0, (int)64>::TmaParams<cute::tuple<int, int, int, int>, cute::TiledCopy<cute::Copy_Atom<cute::Copy_Traits<cute::SM90_TMA_LOAD, cute::C<(int)65536>, cute::AuxTmaParams<cute::tuple<cute::ScaledBasis<cute::C<(int)1>, (int)1>, cute::ScaledBasis<cute::C<(int)1>, (int)0>, cute::ScaledBasis<cute::C<(int)1>, (int)2>, cute::ScaledBasis<cute::C<(int)1>, (int)3>>, const cute::Layout<cute::tuple<cute::C<(int)64>, cute::C<(int)64>, cute::C<(int)1>, cute::C<(int)1>>, cute::tuple<cute::ScaledBasis<cute::C<(int)1>, (int)1>, cute::ScaledBasis<cute::C<(int)1>, (int)0>, cute::ScaledBasis<cute::C<(int)1>, (int)2>, cute::ScaledBasis<cute::C<(int)1>, (int)3>>> &, const cute::Swizzle<(int)3, (int)4, (int)3> &>>, cutlass::bfloat16_t>, cute::Layout<cute::tuple<cute::C<(int)1>, cute::tuple<cute::tuple<cute::tuple<cute::C<(int)64>, cute::C<(int)64>>, cute::C<(int)9>>>>, cute::tuple<cute::C<(int)0>, cute::tuple<cute::tuple<cute::tuple<cute::C<(int)64>, cute::C<(int)1>>, cute::C<(int)4096>>>>>, cute::tuple<cute::C<(int)64>, cute::C<(int)576>>>>>(SparseAttnDecodeParams, T2)",
+      "distinct_geometry_count": 1,
+      "geometries": [
+        {
+          "grid": [
+            1,
+            1,
+            132
+          ],
+          "block": [
+            384,
+            1,
+            1
+          ],
+          "launch_count_by_window": {
+            "balanced_full_decode": 19500
+          }
+        }
+      ]
+    }
+  ]
+}

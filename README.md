@@ -5,6 +5,8 @@
   </picture>
 </p>
 
+This integration keeps Explainable as the default. See the [Unsure setup and measured error limits](experiments/kernel_replay/INTEGRATION.md).
+
 <p align="center">
   <a href="doc/AsterMind-V1-Tech-Report.pdf"><strong>Technical Report</strong></a> · <a href="https://guanyu-tech.github.io/AsterMind/en/"><strong>Project Homepage</strong></a>
 </p>
@@ -19,7 +21,7 @@ AsterMind is an extensible system-level simulator for space computing. It evalua
 
 Developers can configure workloads and constellation scenarios to compare link establishment, routing, scheduling, and model deployment strategies under orbital operating constraints. This supports end-to-end performance evaluation and helps identify what limits serving performance.
 
-Set `compute_mode` to `detail_mode` for the existing reference or `fast_mode` for [Huangjinwen Decode](experiments/kernel_replay/README.md). This branch targets GLM-5.3 FP8 on H200 with vLLM 0.30 and SysPrism 8f3e0dc. The legacy Fast prediction switches and `kernel_table_file` cannot select a different predictor.
+Both modes use [Uni³Sim dev 5a4509d4 Two-step](doc/sysprism-detail.md) with per-Cell structure reuse. Use `detail_mode` for reference execution. In `fast_mode`, eligible GLM-5.3 H200 Cells [automatically reprice stable Decode batches](doc/detail-acceleration.md#fast-的复用范围) in-process, with a shared expert sample across pipeline stages. Prefill and Mixed retain the standard prediction path. Check `measurement.fast_backends` for each Cell's `glm_decode` hit and sampler counters. The [offline runner](scripts/run_fast_offline.py) uses the same two-mode configuration schema.
 
 <p align="center">
   <picture>

@@ -1,0 +1,115 @@
+{
+  "hardware_id": "nvidia_h200",
+  "production_or_evaluation_duration_consumed": false,
+  "domain": {
+    "ranks": 8,
+    "cluster_ctas": 8,
+    "threads_per_cta": 96,
+    "pack_bytes": 16,
+    "clusters_per_gpu": 1
+  },
+  "services": {
+    "peer_marker_one_way_ns": 656.0,
+    "cta_and_cluster_sum_ns": 672.0,
+    "dependent_fp32_add_ns": 2.0
+  },
+  "evidence": {
+    "directory": "profiler_output/collective/nvidia_h200/mnnvl_peer_cluster_primitives_20261207/with_publish_barrier",
+    "sha256": {
+      "kernel.cu": "345a1874a25ee3782baf523eddf08a4e2d10679c2d547a14044d1b65d47c6079",
+      "clock_probe.cu": "32856dfed35b4b58e74bd0e42bef9b45925a2863d111d45bd4f9b405ba028763",
+      "main.cc": "f46410d125219db6011261ffe21b97e4681e5816c69cd92feb9c31963349698b",
+      "summarize.py": "3dea3b0e00a8da893408a0e437dc70a808f8c5da27fd2385b2116c9f8ae0a750",
+      "capture.csv.gz": "3a33fb1f837b8bf9891c665b52768702fd72a8ee9e964e0d69550b8850b87efe",
+      "capture.json": "9b42bc480b38bfe793e59187613e49aa9b46758e2ce8867e6b86ef6894ef0600",
+      "registration.json": "a1a929876e13ae0ea4c030c748c302805a4dc0079e1a928a7f7e960aab1602ca"
+    },
+    "aggregation": "Discard one warmup of each mode. Use the median of 4480 single-marker half round trips across seven peers after removing the peer turnaround. The symmetry assumption estimates one-way propagation for a 16-byte multicast store and validated local poll. The local scalar tree runs one 8-CTA cluster, 96 lanes per CTA, followed by 64 dependent FP32 register additions. Cluster latency is latest warp completion minus latest warp entry on the same device. Per-add recurrence is the median same-warp span divided by 64. Full-payload exact-word polling timings and original fused-kernel durations are not parameters."
+  },
+  "sentinel_exchange": {
+    "domain": {
+      "ranks": 8,
+      "row_clusters": 2,
+      "cluster_ctas": 8,
+      "threads_per_cta": 96,
+      "bytes_per_packet": 16
+    },
+    "entry_to_publish_ns": 320,
+    "entry_to_all_values_ready_ns": 1848,
+    "evidence": {
+      "directory": "profiler_output/collective/nvidia_h200/mnnvl_sentinel_exchange_20261207",
+      "sha256": {
+        "sentinel_exchange.cu": "7b5c482b5b873b05bdb066e356e732f7c23ee4f1f5872cae147780bae4685286",
+        "main.cc": "4cf4cbf2aab7f8272c0d37ff9154d5ca8b120a24995c5b249f4be7776baa46c4",
+        "clock_probe.cu": "32856dfed35b4b58e74bd0e42bef9b45925a2863d111d45bd4f9b405ba028763",
+        "registration.json": "2c2c6332c7891a7324ada88dc7d7761f8204c5659c0bab6e18d7231ecd0846a6",
+        "capture.csv.gz": "847ac65cccf22865a71d0dcc8bc0acad8e79271c7ae03f7365a8e248d67a813e",
+        "services.json": "139569eb04dc133d2582214d958c75f56ce726c90a1ee9ee9b0919dc890f899e",
+        "summarize.py": "fbccff4e23a2a05953f87a06fd9b5149f08e83a1427ad8ec4b2b4a123b64cb84",
+        "sentinel.sass": "9dca5f910f0b0348ef3bbe033800e0791bf270609d4460c3ee90376efac27473"
+      },
+      "mechanism": "Two row clusters multicast independent 16-byte packets. The native negative-zero sentinel loop checks the seven other rank slots and clears the previous workspace. All eight values in every packet change on each trial and are independently checked. The probe consumes no reduction, normalization, or production time.",
+      "aggregation": "Median across 12 post-warmup trials. Each boundary is the latest warp across all eight GPUs, using midpoint estimates of independently bracketed clocks. The cumulative interval from latest entry to last-ready avoids adding independent medians. Entry-to-publish spans input loading, forming the packet, workspace metadata and programmatic acquire. For this geometry it replaces the single-response entry estimate. Polling the flags for retirement in the exchange-only control follows immediately after reading peers and can overlap arithmetic in a full kernel; no retirement duration is taken from that control.",
+      "source": "microbench/nvidia_h200/synchronization/mnnvl_sentinel_exchange.cu",
+      "upstream": "flashinfer 0.6.18.post1, flashinfer/comm/trtllm_mnnvl_allreduce.cuh",
+      "upstream_sha256": "3b33d6d3117e603335db7779c9d7e81b1da3840745ad731f8c4f4795a6365e9f"
+    }
+  },
+  "local_packet_primitives": {
+    "domain": {
+      "ranks": 8,
+      "row_clusters": 2,
+      "cluster_ctas": 8,
+      "threads_per_cta": 96,
+      "bytes_per_packet": 16
+    },
+    "services": {
+      "eight_rank_packet_sum_ns": 128,
+      "two_row_block_and_cluster_sum_ns": 864,
+      "ready_epoch_update_ns": 320
+    },
+    "evidence": {
+      "directory": "profiler_output/collective/nvidia_h200/mnnvl_sentinel_exchange_20261207/local_primitives",
+      "source": "microbench/nvidia_h200/synchronization/mnnvl_local_packet_primitives.cu",
+      "upstream": "flashinfer 0.6.18.post1, flashinfer/comm/trtllm_mnnvl_allreduce.cuh",
+      "upstream_sha256": "3b33d6d3117e603335db7779c9d7e81b1da3840745ad731f8c4f4795a6365e9f",
+      "sha256": {
+        "local_packet_primitives.cu": "ec7f33be213bbef1dcd28acb08ac863495d702569fb08df7cf6dfc3aa60be97d",
+        "probe.sass": "bfa19a9c569be567b598241cda2c75a0038f32d47b9dc20a082b161b89771e2f",
+        "registration.json": "d095165783e98390f0af1cf678cb8b5fe8cdcaf81f31e7e97410cd803d755eaa",
+        "analyze.py": "6ac23be6898a83374f06d2ca1b1b88a4dfe2d1cb0c46d870ec9b40f09f0c495f",
+        "services.json": "59f584518ca3b6a59336be7650f6c6223eb8708abdd4fbaaaf6727f729ec48ef",
+        "capture.csv.gz": "d0830cb3b6cd837888d9ab039b36e40efa2ec050eb75e8d1465552086dbb6d98",
+        "capture.json": "b1ed4ff5d6cae277bbb08c3c70e5bea83d2b9efefc694425c9d60eabe9831449"
+      },
+      "aggregation": "Median of 24 steady trials per independent operation, across the last warp entry and last warp exit. One register-resident native eight-rank sum minus its empty control. Two simultaneous source row clusters reduce independent FP32 scalars, including a pending residual store. At completion the Lamport counter is already satisfied and the designated warp writes the new epoch. Each operation ran in a distinct kernel with checked outputs."
+    },
+    "output_issue": {
+      "cycles": 127,
+      "scope": "From the first issue after the last DSM sum to the first issue of the 16-byte normalized output store. This H200 SM90 compile executes 78 warp instructions with ordinary finite FP32 division and a valid output pointer. The duration excludes exceptional arithmetic, additional scoreboard stalls and output store completion.",
+      "directory": "profiler_output/collective/nvidia_h200/mnnvl_sentinel_exchange_20261207",
+      "source": "FlashInfer 0.6.18.post1 native oneshotAllreduceFusionKernel<8,BF16,true,kNone,float4>, nvcc -arch=sm_90a -O3.",
+      "sha256": {
+        "derive_output_issue.py": "d2d58f560658413754021ebc99d4ee48e9010c86e15781ed7938a524405d25e8",
+        "output_issue.json": "48ebd7e9d633b167ea6deede8846de77bb7d0193cc285a60665456098c38f831",
+        "native_fusion.sass": "808979322ac94873c42f4d901ae469f456d84220304d21604eb5ba5c3eeb8730"
+      }
+    },
+    "operand_issue": {
+      "cycles": {
+        "header_wait": 53,
+        "activation_wait": 6,
+        "publish_outside_waits": 138,
+        "residual_wait": 7,
+        "residual_outside_wait": 132
+      },
+      "directory": "profiler_output/collective/nvidia_h200/mnnvl_sentinel_exchange_20261207",
+      "scope": "Regular, in-bounds SM90 native TP8 C2 path. Kernel header LDG at 0x00d0 is consumed at 0x0290, before the activation LDG at 0x08d0, consumed at 0x0900. Use the optimistic L2 service inside each compiler issue window. Other concurrent reads and gamma return remain uncharged separately. All eight rank paths join at 0x8a20 before the residual read at 0x8ae0, the first dependent BF16 addition at 0x8b20 and final lane sum at 0x8e20. Periods outside these three windows are static warp issue intervals. No experience from a production duration or cold fraction is consumed.",
+      "sha256": {
+        "native_fusion.sass": "808979322ac94873c42f4d901ae469f456d84220304d21604eb5ba5c3eeb8730",
+        "derive_packet_operand_issue.py": "951b8ad0c4b3c872e80a0aa63315754d60991d362aa8367f6e968a61d111ea00",
+        "packet_operand_issue.json": "0558d7cad5f32fd595a21da9b2fedc54808b271eaefbf7b537e72266773c1bd3"
+      }
+    }
+  }
+}

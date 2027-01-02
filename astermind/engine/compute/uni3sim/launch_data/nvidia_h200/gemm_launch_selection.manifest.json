@@ -1,0 +1,153 @@
+{
+  "artifact_type": "gemm_launch_selection",
+  "boolean_encoding": "lowercase_true_false",
+  "capture_baseline_commit": "31a58ebb343b4cd11d6a22231419015de286bebb",
+  "capture_runtime": {
+    "torch_cuda_version": "12.9.1",
+    "torch_version": "not_applicable_dry_launch",
+    "vllm_version": "not_applicable_dry_launch"
+  },
+  "compression": "zstd",
+  "consumption_scope": "segment1+segment2+segment3+segment4 ordinary GEMM M1-16384 per-integer plus M32768: 77 of the 115 (K,N,dtype) keys cover the full M1-16384 range; the remaining 38 BF16 (K,N) keys now cover M1-16384 after segment3 filled the M1-8192 half (311,296 records); 13 fp16 keys cover the full M range plus M32768 (segment4, 13 records).  156 typed BMM rows (13 (K,N) fp16 x B{2..512} M=1 + B{4,8} M=4096) carry the actual capture runner's strided-batch call identity (stride_a=M*K, stride_b=M*N, stride_c=M*N, output_dtype unstated); the production compact-BMM call contract differs and a compact re-capture is separately contracted.  8 legacy SGLang router rows (bf16 input, fp32 output, N=256 K=7168, M=17..192) are merged from the canonical v5 artifact under their 19-field typed identity.  cuBLASLt 12.9.1 rank-0 heuristic dry-launch under 32MiB workspace; target-runtime call equivalence unverified; no duration consumed. Restored BF16 rank-zero tiling for (N,K) [(128, 2048), (2048, 2048), (2560, 2048), (2560, 4096), (2560, 9728), (4096, 4096), (4096, 12288), (4096, 14336), (5120, 4096), (5120, 5120), (5120, 12800), (6144, 2560), (6144, 4096), (19456, 2560), (24576, 4096), (25600, 5120), (28672, 4096), (75968, 2048), (75968, 5120), (128256, 4096), (151936, 2560), (151936, 4096)] where the v5 CUPTI-backed selection and v6 dry launch agree on the full operation and observed program. The split_k column records the configured count. An external reduction's effective K partition and partial-buffer ABI remain unobserved.",
+  "csv_compressed_sha256": "a648953b9d45467a2e5ba8bedc032b63b79a69f4cf1741630fb5dd2f44c64b1b",
+  "csv_sha256": "583fcc72cfc42af7d6e694e2c20f1b34fd1fb7871ca1999b6540ea6a59376464",
+  "domain_sha256": "cb2faf18a22d9558e844a9b03d3268813430b9481c100c48581cfed6dd359ae5",
+  "duration_consumed": false,
+  "evidence_sha256": "d481be1c5eba0eab7445d93a3b4c6f018aca30d7545d9305220e5c33db28c14e",
+  "evidence_sources": [
+    {
+      "kind": "expanded_evidence",
+      "sha256": "d481be1c5eba0eab7445d93a3b4c6f018aca30d7545d9305220e5c33db28c14e"
+    },
+    {
+      "kind": "segment1_capture_receipt",
+      "sha256": "88796f465bffd2509fcc9d9daf1b13cfb0b5553eb7694bd90ae0ef97c438360e"
+    },
+    {
+      "kind": "segment2_bmm_capture_receipt",
+      "sha256": "0cc517c044a719648a427cb827fdbfd4db83b1bf4071f9704fcb6ccab73bb607"
+    },
+    {
+      "kind": "segment3_lowm_capture_receipt",
+      "sha256": "e20c2dc6b26c96101242e0715fd4bc0f1754a13449510fee7ee4f878fcb20cda"
+    },
+    {
+      "kind": "segment4_linear32k_capture_receipt",
+      "sha256": "694a96eaf87c3283101cf30b259dc82419d2713f5d0f0ee2614882ea3320ad18"
+    },
+    {
+      "kind": "segment1_compact_facts",
+      "sha256": "7a38ae9b0387528ae8f69bc88ec32cdf2146040cc1691b98f7d99c0a687faf18"
+    },
+    {
+      "kind": "segment2_compact_facts",
+      "sha256": "d2b69dc4a7d8fe878bf1315c06f347922de9d2b99a9183d20b1d4b874a03b1b9"
+    },
+    {
+      "kind": "bmm_compact_facts",
+      "sha256": "4103fca53e3a58534c6156f53f3e09f91f23356da07db41f4cc7c5c97804deef"
+    },
+    {
+      "kind": "segment3_compact_facts",
+      "sha256": "85dba4b78e3149af10de19d730e05d46992cb59cb3e9109e24c31f30ab0cd8ac"
+    },
+    {
+      "kind": "segment4_compact_facts",
+      "sha256": "2431b41c331f9e44c2f70e3995aa72df918fdcc63bf78424c7cef833b356717f"
+    },
+    {
+      "kind": "canonical_v5_router_source",
+      "sha256": "c4dd7d0854870439299c3b35b142a47d5e76e579ce89b3dfbc128d0d8626320c"
+    },
+    {
+      "kind": "source_v6_manifest",
+      "sha256": "4f9b1df3bacc36409fd15c329035e9cd839b7e5fbb579de28c1b5d7ba3ffd360"
+    },
+    {
+      "kind": "source_v5_manifest",
+      "sha256": "ebe9423a8d7f5d91fae8fb65b68db27c8d2da100cfa551d1a3c737c4f79917a7"
+    },
+    {
+      "kind": "source_v5_compact_launch_facts",
+      "sha256": "8e925fb985469d6bcb7750e7e95ed70de4c8b8041eda8b48f48f0316a614988d"
+    },
+    {
+      "kind": "restored_bf16_linear_nk",
+      "sha256": "b467b664bd1305bf0a053574e20bcbe2f17cea6a946468407cf597e829926772"
+    }
+  ],
+  "generated_by": "scripts/launch_data/nvidia_h200_launch_generator.py",
+  "hardware_id": "nvidia_h200",
+  "hardware_revision": {
+    "config_path": "configs/hardware/nvidia_h200.yaml",
+    "launch_contract": {
+      "cache_capacity_bytes": {
+        "l1_cache": null,
+        "l2_cache": 62914560
+      },
+      "hardware_id": "nvidia_h200",
+      "scheduling": {
+        "max_blocks_per_unit": 32,
+        "max_regs_per_unit": 65536,
+        "max_smem_per_block_bytes": 232448,
+        "max_smem_per_unit_bytes": 233472,
+        "max_threads_per_unit": 2048,
+        "max_warps_per_unit": 64,
+        "num_compute_units": 132,
+        "parallel_unit": "warp",
+        "parallel_width": 32
+      },
+      "schema_version": 1
+    },
+    "launch_contract_sha256": "3d885d1f896e09bf0f0e3c03c757238e8a440e3175aba65b704e8ebcd7a957ab"
+  },
+  "launch_fields": [
+    "tile_m",
+    "tile_n",
+    "tile_k",
+    "pipeline_depth",
+    "split_k",
+    "reduction",
+    "launch_observability",
+    "grid_x",
+    "grid_y",
+    "grid_z",
+    "block_threads",
+    "reducer_grid_x",
+    "reducer_grid_y",
+    "reducer_block_x",
+    "reducer_block_y",
+    "partial_dtype",
+    "output_dtype"
+  ],
+  "null_encoding": "empty_string",
+  "row_count": 1884337,
+  "schema_version": 6,
+  "selection_key_fields": [
+    "dtype",
+    "variant",
+    "b",
+    "m",
+    "n",
+    "k",
+    "a_layout",
+    "b_layout",
+    "c_layout",
+    "trans_a",
+    "trans_b",
+    "epilogue",
+    "has_bias",
+    "beta",
+    "output_dtype_key",
+    "batch_count",
+    "stride_a",
+    "stride_b",
+    "stride_c"
+  ],
+  "semantic_context_fields": [
+    "position",
+    "tensor_parallel_size",
+    "expert_parallel_size"
+  ],
+  "software_revision": "cuda_12.9"
+}

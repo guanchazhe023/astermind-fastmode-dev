@@ -116,10 +116,34 @@ class FastEntry(unittest.TestCase):
 
         for tp, pp, dp, pd in ((2, 4, 1, False), (1, 1, 8, False), (4, 1, 2, True)):
             cfg = fixture(tp, pp, dp, pd, None)
-            cfg.update(compute_mode="fast_mode")
+            cfg.update(compute_mode="fast_mode", fast_backend="unsure", energy={"enabled": False})
+            if pd:
+                with self.assertRaisesRegex(ValueError, "colocated SP1"):
+                    SimulationConfig.model_validate(dict(cfg, fast_backend="explainable"))
             self.assertEqual(SimulationConfig.model_validate(cfg).compute_mode, "fast_mode")
-            with self.assertRaisesRegex(ValueError, "legacy timing"):
+            with self.assertRaisesRegex(ValueError, "fast_approximate_decode"):
                 SimulationConfig.model_validate(dict(cfg, fast_approximate_decode=True))
+
+
+class IntegratedEntry(unittest.TestCase):
+    def test_energy_and_layout_guards(self):
+        from unittest.mock import patch
+        from .integrated import prepare
+        from .scenes import scene
+        from .parallel_run import SimulationConfig
+
+        cfg = scene(SimpleNamespace(tp=8, pp=1, cells=1, steps=5, workload=None,
+            prefix_caching=True, horizon_seconds=20, isl=100, delivery="first_then_rest"))
+        self.assertEqual(SimulationConfig.model_validate(cfg).fast_backend, "explainable")
+        with tempfile.TemporaryDirectory() as path, patch.dict("os.environ", SYSPRISM_SRC=path):
+            for energy in (True, False):
+                cfg.update(energy={"enabled": energy}, fast_backend="unsure")
+                options = prepare(SimulationConfig.model_validate(cfg), Path(path))
+                self.assertEqual(json.loads(Path(options).read_text())["scheduler"],
+                                 "native" if energy else "burst")
+            cfg["cells"][0]["expert_routing_seed"] = 1
+            with self.assertRaisesRegex(ValueError, "unsupported TP8"):
+                prepare(SimulationConfig.model_validate(cfg), Path(path))
 
 
 class WaveReuse(unittest.TestCase):

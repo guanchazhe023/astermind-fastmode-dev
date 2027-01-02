@@ -1,0 +1,81 @@
+{
+  "hardware_id": "ascend_910b",
+  "mechanism": "aclrtMemcpyAsync_device_to_device",
+  "software": "CANN 8.5.1, Ascend 910B2",
+  "timer_domain": "msprof_active_sdma_task_ns",
+  "production_or_evaluation_duration_consumed": false,
+  "protocol": "Three fresh processes. Each ACL graph replays 16 consecutive same-device copies between distinct buffers. Each sample in a row is the median active SDMA task duration from that process. The 64-byte median supplies startup. The 1 MiB to 4 MiB difference supplies one-way useful-byte bandwidth. Other sizes validate the prediction.",
+  "raw_root": "profiler_output/kernel_performance/microbench/ascend_910b/serving_d2d_empty_cat_20261201",
+  "source_sha256": {
+    "raw/copy_prof_1/PROF_000001_20261130210606894_MLOECOOKJIMHHMLC/msprof_20261130210615.db": "c5305abe2d3bb2f30122f1fdd011225bcb08fc4d8d119fcbfb184339a40b8be0",
+    "raw/copy_msprof_1.log": "49bb49cfe89af1a45b3ea0488689e5de74b9929c0932941d3de23b7175862dee",
+    "raw/copy_prof_2/PROF_000001_20261130210619939_CDRNARCKCDPOBNLC/msprof_20261130210623.db": "ad405d985e2062ced168d60babb9207eb06a3882dbc7026fd4cf6766d766f362",
+    "raw/copy_msprof_2.log": "9cc37658899e0d83c45d26a5d2d46991b59f69002f741135c4fa63dc28f684b7",
+    "raw/copy_prof_3/PROF_000001_20261130210626992_BAPQKCOOQLLDDNQA/msprof_20261130210631.db": "b63a4311dcbe4206a4f1a78f3a27111fb2703fb73dc2e0a6c440ec7b59d40faa",
+    "raw/copy_msprof_3.log": "6bbccd94aaa60675071c4d3e1995b298c158ac68aa6b2a6cb9b6194d50453e9d",
+    "source/protocol.txt": "a6f0a5d885ff65e7fca3abd9a29690742e410980697aee5e434ddb821dd61f8d",
+    "source/copy.cpp": "129b4088b6e706b3d2ceadf7ea999c506b6d414741c2ae3abd25fbd03ba99058"
+  },
+  "active_ns_by_payload_bytes": {
+    "64": [
+      624.0,
+      620.0,
+      616.0
+    ],
+    "256": [
+      544.0,
+      540.0,
+      536.0
+    ],
+    "2048": [
+      600.0,
+      600.0,
+      600.0
+    ],
+    "8192": [
+      688.0,
+      690.0,
+      672.0
+    ],
+    "98304": [
+      1760.0,
+      1860.0,
+      1760.0
+    ],
+    "100352": [
+      1936.0,
+      1940.0,
+      1920.0
+    ],
+    "262144": [
+      3880.0,
+      3880.0,
+      3888.0
+    ],
+    "393216": [
+      5832.0,
+      5830.0,
+      5804.0
+    ],
+    "401408": [
+      5960.0,
+      5970.0,
+      5984.0
+    ],
+    "1048576": [
+      14976.0,
+      14960.0,
+      14992.0
+    ],
+    "4194304": [
+      59512.0,
+      54760.0,
+      54792.0
+    ],
+    "16777216": [
+      231008.0,
+      230800.0,
+      231208.0
+    ]
+  }
+}

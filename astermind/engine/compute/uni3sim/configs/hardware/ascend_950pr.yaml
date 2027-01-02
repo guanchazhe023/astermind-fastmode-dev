@@ -1,0 +1,67 @@
+# Huawei Ascend 950 NPU Architecture White Paper (2026), table 3-1.
+# https://www.hiascend.com/hardware/processor (technical white paper)
+# Highest 950PR bin, 32 Cube cores. Dense matrix rates use Cube alone,
+# never the combined Cube + Vector headline. FP32 uses Vector alone.
+# One chip. Decimal GB, GB/s and FLOP/s (INT8 uses operations/s).
+hardware_id: ascend_950pr
+clock_domains: {}
+components:
+  - name: cube_bf16
+    count: 1
+    type: compute
+    role: compute_tensor
+    scope: shared
+    capacity_per_second: 432000000000000
+  - name: cube_fp16
+    count: 1
+    type: compute
+    role: compute_tensor_fp16
+    scope: shared
+    capacity_per_second: 432000000000000
+  - name: cube_fp8
+    count: 1
+    type: compute
+    role: compute_tensor_fp8
+    scope: shared
+    capacity_per_second: 865000000000000
+  - name: cube_int8
+    count: 1
+    type: compute
+    role: compute_tensor_int8
+    scope: shared
+    capacity_per_second: 865000000000000
+  - name: vector_fp32
+    count: 1
+    type: compute
+    role: compute_fma
+    scope: shared
+    capacity_per_second: 27000000000000
+  - name: dram
+    count: 1
+    type: memory
+    role: dram
+    scope: shared
+    capacity_per_second: 1600000000000
+    size_bytes: 128000000000
+resource_groups: []
+memory_subsystem:
+  l2_partition_count: 1
+scheduling: {}
+# User-selected in-frame topology. PCIe 5 x16 reserves 4 of 18 UB ports.
+# 2016 / 2 * 14 / 18 = 784 GB/s per chip and direction. PCIe is 128 / 2.
+# No simultaneous UBoE use, off-frame optical path or protocol overhead.
+interconnect:
+  scale_up_link: ub
+  # Architecture ceiling (white paper 4.6), not a full-rate fabric guarantee.
+  scale_up_domain_kind: architecture
+  scale_up_max_devices: 8192
+  scale_up_unidir_bw_GB_s: 784
+  host_pcie: {generation: 5, lanes: 16}
+  pcie_bw_bytes_s: 64000000000
+  parameter_source: huawei_ascend_950_table_3_1_user_selected_14_ub_ports_and_pcie5_x16
+features:
+  kernel_memory_model: roofline
+  kernel_dtype: bf16
+  # Serving assumption: a step releases its own completed outputs.
+  async_output_release: self
+  parameter_source: huawei_ascend_950_npu_white_paper_table_3_1_950pr_32_cube

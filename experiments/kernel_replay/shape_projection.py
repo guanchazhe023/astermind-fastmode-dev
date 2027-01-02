@@ -136,8 +136,8 @@ def rebind(node, initial, original_width, rows):
 
 class Template:
     def __init__(self, d, pattern):
-        if d.tp != 8 or d.pp not in (2, 4) or not d.compact or not d.project:
-            raise ValueError("only GLM H200 TP8 PP2/4 in project")
+        if d.tp != 8 or d.pp not in (1, 2, 4) or not d.compact or not d.project:
+            raise ValueError("only GLM H200 TP8 PP1/2/4 in project")
         rows = synthetic(*pattern)
         self.T = sum(r[1] for r in rows)
         self.width = len(rows)
@@ -248,6 +248,11 @@ class Template:
             if j < 2:
                 specs[role, ""] = s
                 prices[role, ""] = moe[-1]
+        if d.pp == 1:
+            # The two-stage donor also contains a routed full-indexer layer.
+            # In PP1 both routed roles execute in the same TP group.
+            prices["layer-2:mlp:routed", ""] = moe[0]
+            specs["layer-2:mlp:routed", ""] = specs["layer-1:mlp:routed", ""]
         done = perf_counter()
         layers = defaultdict(list)
         outside = defaultdict(list)

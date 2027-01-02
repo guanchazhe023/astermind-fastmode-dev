@@ -19,12 +19,12 @@ class ContinuationTests(TestCase):
         from scripts.run_fast_offline import describe_run
 
         data = scene("DS03", compute_mode="fast_mode")
-        data.update(requests=[], compute_placement="cell", timeline_granularity="request",
-                    fast_approximate_decode=True, fast_approximate_prefill=True)
+        data.update(requests=[], compute_placement="cell", timeline_granularity="request")
         settings = describe_run(SimulationConfig.model_validate(data))
-        self.assertFalse(settings["fast_approximate_decode"])
-        self.assertFalse(settings["fast_approximate_prefill"])
-        self.assertTrue(any("Decode folding" in text for text in settings["warnings"]))
+        self.assertEqual(settings["fast_operator_model"], "sysprism_two_step")
+        for key in ("fast_approximate_decode", "fast_approximate_prefill"):
+            with self.subTest(key=key), self.assertRaisesRegex(ValueError, key):
+                SimulationConfig.model_validate({**data, key: True})
 
     def test_each_completion_returns_to_the_scheduler(self):
         worker = RequestWorker.__new__(RequestWorker)

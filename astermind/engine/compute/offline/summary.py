@@ -85,10 +85,12 @@ class FastSummary:
                 raise ValueError("Offline trace options require an empty native TickTrace")
         orbital = (getattr(policy, "static_timing", False)
                    and getattr(policy, "request_routes", None) is not None)
-        # Preserve a causal admission gate for transfers between sessions.
+        # The admission fence only knows replay times. It cannot cross
+        # a gateway sampling event or a migration between sessions.
         migration = bool(simulation.config.migrations)
         summary = cls(simulation, compact_network=bool(orbital and not keep_hops),
-                      compact_history=not migration, pair_steps=not migration, overlap_cells=not migration)
+                      compact_history=not migration, pair_steps=not migration,
+                      overlap_cells=not migration and simulation.config.cell_selection != "scored")
         if compress_trace:
             policy.trace = _PackedTickTrace(policy.trace.loop)
         if count_communication_events:
@@ -123,7 +125,8 @@ class FastSummary:
             for store in stores:
                 store.compact_history = True
         fence = None
-        if overlap_cells:
+        # A dependency release cannot be predicted from nominal trace times.
+        if overlap_cells and not any(r.replay for r in simulation.config.requests):
             from .continuation import AdmissionFence
             physical = getattr(simulation.host.net, "physical", None)
             if (not getattr(simulation.host.net.spec, "faults", ())
@@ -192,25 +195,8 @@ class FastSummary:
         if overlap_cells and fence is not None:
             simulation.loop.events.count_only = True
             simulation._stream_arrivals = True
+        visible_boundary = simulation.config.needs_visible_boundary
         for key, cell in simulation.cells.items():
-            # Auto placement can keep the native rank schedulers and execute
-            # their shared plan in the Engine. Preserve the old opt-in for
-            # structural reuse, with fresh routing and native prices each step.
-            plans = getattr(getattr(cell, "execution", None), "fast_plans", None)
-            if (plans is not None and simulation.config.fast_approximate_prefill
-                    and simulation.config.fast_approximate_decode):
-                plans.sample_full_plan = True
-                executor = simulation.executors[key]
-                if (simulation.config.compute_placement == "auto"
-                        and simulation.config.timeline_granularity == "auto"
-                        and on_step is None and not simulation.config.migrations
-                        and not simulation.executor.boundary_listeners
-                        and not executor._on_batch_complete and not hasattr(executor, "prepare_batch")):
-                    from ..fast_mode.coordinated import CoordinatedPlans
-                    owners = {(p.pool_name, p.rank): p.satellite_id for p in executor.placements.values()}
-                    plans.coordinated = CoordinatedPlans(cell.execution, owners)
-                    executor.prepare_batch = plans.coordinated.prepare
-                    executor.fast_summary = True
             bind(cell, "steps", key + ".steps", step)
             bind(cell, "load_history", key + ".load_history", load)
             bind(simulation.executors[key], "records", key + ".batches", batch)
@@ -218,6 +204,7 @@ class FastSummary:
                 cell.steps.native_step = native_step
                 from astermind.engine.simulation import Simulation
                 if (type(simulation) is Simulation and simulation.config.output_delivery == "first_then_rest"
+                        and not visible_boundary
                         and cell._on_output == simulation._output and not simulation.host.controller
                         and cell.batch_executor._on_batch_complete is None):
                     cell._count_output_only = simulation
@@ -234,6 +221,7 @@ class FastSummary:
                         and type(cell.backend) is VLLMBackend
                         and type(plane) in (VLLM030SchedulerProcess, SessionDataParallel)
                         and simulation.config.output_delivery == "first_then_rest"
+                        and not visible_boundary
                         and not simulation.host.controller and cell._on_output == simulation._output
                         and cell.batch_executor._on_batch_complete is None):
                     if plane.enable_fast_transport() is not False:

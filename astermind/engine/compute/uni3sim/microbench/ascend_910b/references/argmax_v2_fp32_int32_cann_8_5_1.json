@@ -1,0 +1,72 @@
+{
+  "hardware_id": "ascend_910b",
+  "software_revision": "cann_8.5.1",
+  "source_kind": "vendor_distributed_TIK_and_machine_code",
+  "purpose": "Host launch and finite resource work for dynamic ND FP32 last-axis ArgMaxV2 with an INT64 axis and INT32 indices",
+  "vendor_package": {
+    "url": "https://ascend-repo.obs.cn-east-2.myhuaweicloud.com/CANN/CANN%208.5.1/Ascend-cann-910b-ops_8.5.1_linux-aarch64.run",
+    "bytes": 2111037660,
+    "embedded_gzip_offset": 19168,
+    "embedded_gzip_bytes": 2111018492,
+    "embedded_gzip_sha256": "7e347465b5a6457cfb28e85da8cb35cac9900aca8f08912099f7409c82b543e6"
+  },
+  "raw_root": "profiler_output/source_snapshots/ascend_910b_argmax_v2_8_5_1_20261201",
+  "members": [
+    {
+      "path": "cann-910b-ops-legacy_8.5.1_linux-aarch64.run/opp/built-in/op_impl/ai_core/tbe/impl/ops_legacy/dynamic/arg_max_v2.py",
+      "bytes": 2525,
+      "sha256": "62a90ba192d7ba29db04caaccba61081a36194170bb619ff2cf8a7fd831bbe11"
+    },
+    {
+      "path": "cann-910b-ops-legacy_8.5.1_linux-aarch64.run/opp/built-in/op_impl/ai_core/tbe/impl/ops_legacy/dynamic/arg_common.py",
+      "bytes": 120568,
+      "sha256": "12aef0027913851bff7474ce95931800af21659eafdacc64556cf6bcc7721015"
+    },
+    {
+      "path": "cann-910b-ops-legacy_8.5.1_linux-aarch64.run/opp_legacy_kernel/arg_max_v2.json",
+      "bytes": 22817,
+      "sha256": "6828f7b86e7603de72bb080ec762d9deed399bf5bf6def2a2db7e2eb66fd7949"
+    },
+    {
+      "path": "cann-910b-ops-legacy_8.5.1_linux-aarch64.run/opp_legacy_kernel/arg_max_v2/ArgMaxV2_4402011f777d6374ab9f6425cb5984c4_high_performance.json",
+      "bytes": 4427,
+      "sha256": "f52829373371a77f95135f84d47ae447b35607d3cf7825f3ebbc466ab35f01b7"
+    },
+    {
+      "path": "cann-910b-ops-legacy_8.5.1_linux-aarch64.run/opp_legacy_kernel/arg_max_v2/ArgMaxV2_4402011f777d6374ab9f6425cb5984c4_high_performance.o",
+      "bytes": 66024,
+      "sha256": "48490287237e16c266d9a922e8d5ea63ff2ddbca2522c37258a90c4fd8fc88a4"
+    }
+  ],
+  "host": {
+    "package_member": "opp/built-in/op_impl/ai_core/tbe/op_tiling/lib/linux/aarch64/liboptiling.so",
+    "sha256": "87bd6bdcff8943f75ccd182209f3f595cf7377598e4713d8ca20bf3404d6c1fe",
+    "tiler": "ArgOpsTiling",
+    "source_filename_in_binary": "arg_common_base_tiling.cpp",
+    "elf_vaddr_start": "0x1c541d8",
+    "elf_vaddr_end_exclusive": "0x1c56488",
+    "extracted_text_path": "arg_ops_tiling_aarch64.text",
+    "extracted_text_bytes": 8880,
+    "extracted_text_sha256": "7f8df02e3bd0dbf1b950cc6eb3d9b453059dc4a35393b44fb3d61b7e7ac9dad6",
+    "row_partition_and_final_tail": "0x1c54f10..0x1c54f74",
+    "segment_quotient_and_tail": "0x1c54fc4..0x1c54fdc",
+    "key3": "0x1c55d9c",
+    "runtime_block_count_write": "0x1c54c78..0x1c54c7c"
+  },
+  "work_and_capacity": {
+    "axis_operand": "INT64 input consumed by host tiling; no per-core scan of the axis tensor",
+    "tiling_load_bytes_per_aiv": 192,
+    "segment_fp32_elements": 8192,
+    "vcmax_input_lanes": 64,
+    "pair_values_per_following_repeat": 32,
+    "index_carry": "TIK do_loop_compute_last_axis_over_segment reads 3 or 2 local reduction indices, selects the winning candidate, and carries one value/index pair into the following segment",
+    "vector_cost_source": "Ascend910B2.ini vec_calc_size and existing HWSpec generic AIV lane throughput, with masked repeats counted as full issue slots",
+    "memory_cost_source": "existing HWSpec directional MTE2/MTE3/GM resources, conditional cold stream, incomplete overlap",
+    "unpriced": [
+      "VCMAX-specific repeat throughput and latency",
+      "dependent scalar UB index read latency",
+      "mask setup and scalar loop control"
+    ],
+    "production_or_evaluation_duration_consumed": false
+  }
+}

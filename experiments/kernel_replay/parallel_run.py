@@ -67,7 +67,8 @@ def fixture(tp, pp, dp, pd, fault, output=2):
 def run(cfg, mode, fault, expert_scope=None):
     if mode not in ("full", "project"):
         raise ValueError("expected project or validation reference")
-    cfg = dict(cfg, compute_mode="fast_mode")
+    cfg = dict(cfg, compute_mode="fast_mode", fast_backend="unsure")
+    cfg.setdefault("energy", {"enabled": False})
     cfg.setdefault("fast_isl_scope", "global")
     start = perf_counter()
     with ExitStack() as stack:

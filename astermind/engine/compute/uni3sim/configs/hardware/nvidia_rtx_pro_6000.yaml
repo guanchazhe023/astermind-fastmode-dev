@@ -1,0 +1,75 @@
+# NVIDIA RTX PRO 6000 Blackwell Workstation Edition.
+# NVIDIA workstation datasheet p. 3, 5349469 JUN26:
+# https://www.nvidia.com/content/dam/en-zz/Solutions/data-center/rtx-pro-6000-blackwell-workstation-edition/workstation-blackwell-rtx-pro-6000-workstation-edition-nvidia-us-3519208-web.pdf
+# SHA256 a19daec7b413bcbc2abc3893de5b97d4cfefef59cf1cb0f6121c3414037a9ddf
+# 96 GB GDDR7 ECC, 1792 GB/s, PCIe 5.0 x16, and 4000 effective sparse
+# FP4 TOPS at GPU Boost Clock. RTX Blackwell whitepaper Appendix A,
+# Table 3, gives the same architecture's dense/sparse pair (1676/3352)
+# and FP8/INT8/FP16 ratios (838/838/419 relative to 1676 dense FP4):
+# https://images.nvidia.com/aem-dam/Solutions/geforce/blackwell/nvidia-rtx-blackwell-gpu-architecture.pdf
+# SHA256 906ff2a409d7a7e4cbc56f5d3a179d574120d19aaba99520670e1a0c064595fa
+# As in the original RTX scenario, use the FP16-accumulate table for
+# FP8/FP16 and the same rate for FP16 and BF16. These are theoretical
+# dense rate projections, not component measurements.
+hardware_id: nvidia_rtx_pro_6000
+clock_domains: {}
+components:
+  - name: tensor_bf16
+    count: 1
+    type: compute
+    role: compute_tensor
+    scope: shared
+    capacity_per_second: 500000000000000
+  - name: tensor_fp16
+    count: 1
+    type: compute
+    role: compute_tensor_fp16
+    scope: shared
+    capacity_per_second: 500000000000000
+  - name: tensor_fp8
+    count: 1
+    type: compute
+    role: compute_tensor_fp8
+    scope: shared
+    capacity_per_second: 1000000000000000
+  - name: tensor_int8
+    count: 1
+    type: compute
+    role: compute_tensor_int8
+    scope: shared
+    capacity_per_second: 1000000000000000
+  - name: dram
+    count: 1
+    type: memory
+    role: dram
+    scope: shared
+    capacity_per_second: 1792000000000
+    size_bytes: 96000000000
+  - name: tensor_fp4
+    count: 1
+    type: compute
+    role: compute_tensor_fp4
+    scope: shared
+    capacity_per_second: 2000000000000000
+resource_groups: []
+memory_subsystem:
+  l2_partition_count: 1  # Aggregate Roofline models one domain.
+scheduling: {}
+# Retain the experiment topology. Two GPUs share a 400 Gb/s NIC,
+# 50 GB/s in each direction. PCIe capacity is 32 GT/s × 16 × 128/130 ÷ 8.
+interconnect:
+  roce_unidir_bw_GB_s: 50
+  roce_devices_per_nic: 2
+  roce_switch_topology: fully_connected
+  roce_signal_latency_ns: null
+  roce_collective_startup_ns: null
+  host_pcie: {generation: 5, lanes: 16}
+  pcie_bw_bytes_s: 63015384615.38461
+  fpga_intra_card_bw_bytes_s: 12500000000
+  parameter_source: user_supplied_2026_10_21_two_cards_per_400Gbps_roce
+features:
+  kernel_memory_model: roofline
+  kernel_dtype: bf16
+  # vLLM EngineCore waits for the oldest step's own output future.
+  async_output_release: self
+  parameter_source: nvidia_rtx_pro_6000_workstation_datasheet_blackwell_dense_projection

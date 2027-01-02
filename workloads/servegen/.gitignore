@@ -1,0 +1,6 @@
+# Locally generated workloads and imported regional reference data.
+/bundles/
+/geography/
+/country-rates.csv
+/region-rates.csv
+/native/

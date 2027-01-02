@@ -1,0 +1,86 @@
+{
+  "service": "aiv_fp32_suspending_merge",
+  "hardware_id": "ascend_910b",
+  "software": "CANN 8.5.1, Ascend910B2",
+  "work_unit": "emitted_fp32_score_int32_id_records",
+  "rate_records_per_aiv_s": 3601815431.1649017,
+  "setup_s_per_issue": 1.6948924731182796e-08,
+  "production_or_evaluation_duration_consumed": false,
+  "scope": "UB-resident fenced MrgSort<float,true>. Two to four sorted lists. Price each issued merge once and charge only its emitted records. GM refill and final single-list copies have separate demands. Equal-key and shortened final lists were checked independently.",
+  "capture": "profiler_output/kernel_performance/microbench/ascend_910b/unified_grouped_merge_20261128/suspend_1.tar.gz",
+  "capture_sha256": "ccb9b99532a94e3d97d9e5b463608f638fd92dd884cc834e81258f4595caff17",
+  "source_lock_sha256": "6767ecffc3c3f29c9108bf8ea18a04699ceef4199f16b3e75efbead4cf198332",
+  "source_sha256": "95190b0b4915616f5301aaca007cb7a5a89549bd0f4bf394c72264a654492b75",
+  "driver_sha256": "efc20ee8d0aaa8ddeac59339797ace520097dd94f75c9904ce48a803623ebf6d",
+  "qualification_script_sha256": "bc886199507a0b23c2602b629df2dec59092fef2fb15747960da358764626734",
+  "raw_sha256": "4b25a3cf762f9a4eb87d2819296dc57ef1d17dc1072f09e9af88de597c0d6b19",
+  "device_object_sha256": "c82f17d647afffc8c578dbecee3b1ac72d08a60cf0de65337449f24c3c72d025",
+  "clock_ns_per_tick": 20,
+  "derivation": {
+    "workers": 1,
+    "active_lists": 2,
+    "key_order": "list-separated in forward order",
+    "full_list_records": [
+      32,
+      1024
+    ],
+    "service_ticks_per_issued_merge": [
+      "31/24",
+      "241/16"
+    ],
+    "setup_ticks": "1261/1488",
+    "ticks_per_emitted_record": "661/47616",
+    "sample": "32-minus-8 call difference, paired with the no-op difference, divided by 24; mean of two calibration trials"
+  },
+  "validation": {
+    "heldout_trial": 2,
+    "workers": [
+      1,
+      48
+    ],
+    "active_lists": [
+      2,
+      3,
+      4
+    ],
+    "full_windows_records": [
+      32,
+      256,
+      1024,
+      2040
+    ],
+    "cells": 240,
+    "max_absolute_error_ns": 6.124411962365591
+  },
+  "independent_short_tail_validation": {
+    "capture": "profiler_output/kernel_performance/microbench/ascend_910b/unified_grouped_merge_20261128/suspend_2.tar.gz",
+    "capture_sha256": "a5665152565451788c7121b7794edfd3c823b6337225ef5d18a150f245f41336",
+    "raw_sha256": "602327adfcae75df07ec59db8d3051749989be2ee9535ee18acd2ddefd1c6edf",
+    "source_lock_sha256": "a887949811aba09246a09faf9920918b351a23335633a072bf5d617831fca1ac",
+    "cells": 360,
+    "repeatability_passed": 360,
+    "emitted_record_groups": [
+      {
+        "min_records": 1,
+        "max_records": 15,
+        "count": 172,
+        "max_ape": 0.2060185185185186,
+        "max_absolute_error_ns": 4.469866071428573
+      },
+      {
+        "min_records": 16,
+        "max_records": 511,
+        "count": 176,
+        "max_ape": 0.1585958105092311,
+        "max_absolute_error_ns": 4.571032546082961
+      },
+      {
+        "min_records": 512,
+        "max_records": 8160,
+        "count": 12,
+        "max_ape": 0.01184394391549426,
+        "max_absolute_error_ns": 4.695960541474619
+      }
+    ]
+  }
+}

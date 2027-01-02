@@ -1,0 +1,68 @@
+{
+  "mechanism": "cann_8.5.1_bf16_nd2nz_two_slot_shared_operand_waves",
+  "grid_mn": [
+    3,
+    8
+  ],
+  "slots_ab": [
+    2,
+    2
+  ],
+  "source_stride_elements": 5120,
+  "a_descriptor": [
+    128,
+    512
+  ],
+  "b_descriptor": [
+    256,
+    256
+  ],
+  "a_group_row_starts": [
+    0,
+    128,
+    224
+  ],
+  "b_group_row_starts": [
+    0,
+    3328,
+    6656,
+    9984,
+    13312,
+    16640,
+    19968,
+    22272
+  ],
+  "count_pair": [
+    4,
+    8
+  ],
+  "operand_services": {
+    "a": {
+      "resident_ns": [
+        3320,
+        6120
+      ],
+      "clean_cold_ns": [
+        6260,
+        11920
+      ],
+      "unique_bytes_per_wave": 360448
+    },
+    "b": {
+      "resident_ns": [
+        3080,
+        6100
+      ],
+      "clean_cold_ns": [
+        6540,
+        12480
+      ],
+      "unique_bytes_per_wave": 1048576
+    }
+  },
+  "evidence": {
+    "path": "profiler_output/kernel_performance/microbench/ascend_910b/qwen32_gemm_nd2nz_service_20261205/hit_miss_control/full_evidence.tar.gz",
+    "sha256": "95932403bf4aa1f5e248160e0b976583d0d3e2976d8ade380b0e76610d2699f9",
+    "production_duration_consumed": false
+  }
+}

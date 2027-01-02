@@ -23,7 +23,6 @@ class ServingScheduler:
     cell_worker = None
     detail_config = None
     worker_stats = None
-    table_graphs = None
     defer_performance_stats = False
 
     def supports_cell_compute(self):
@@ -41,23 +40,6 @@ class ServingScheduler:
         if self.cell_worker is not None:
             return
         if placement == "engine" or (placement != "cell" and not self.supports_cell_compute()):
-            config = self.detail_config
-            if (config is not None and getattr(config, "kernel_table_file", None)
-                    and config.kernel_table_policy in ("strict", "family") and not config.host_launch_profile_file
-                    and config.scheduler_adapter == "vllm_0_30" and config.deployment == "colocated"
-                    and self.table_graphs is None and not hasattr(self.batch_executor, "prepare_batch")):
-                from .kernelplan import prebuild
-                from .table_graph import TableGraphs
-                owners = {(p.pool_name, p.rank): p.satellite_id for p in self.batch_executor.placements.values()}
-                info = self.backend.runtime_info
-                layout = info.get("session_cache_layout") or info.get("attention_kv_layout")
-                if not layout and info.get("replicas"):
-                    replica = info["replicas"][0]
-                    layout = replica.get("session_cache_layout") or replica.get("attention_kv_layout")
-                if layout is None:
-                    layout = "paged_varlen" if self.execution.model.attention_layout == "standard_gqa" else "mla"
-                self.table_graphs = TableGraphs(self.execution, owners, layout)
-                prebuild(config, self.execution, self.table_graphs)
             return
         if not self.supports_cell_compute():
             if placement == "cell":
@@ -177,7 +159,9 @@ class ServingScheduler:
             # leaving all scheduler limits and chunking choices intact.
             from src.serving.backend.vllm_scheduler_process import VLLM030SchedulerProcess
             control = getattr(backend, "_control_plane", None)
-            native_fast = (config.compute_mode == "fast_mode"
+            projected_steps = bool(getattr(config, "decode_options", None)) or (
+                getattr(config, "decode_live", False) and storage_enabled)
+            native_fast = ((config.compute_mode == "fast_mode" or projected_steps)
                            and (config.scheduler_adapter == "vllm_0_30"
                                 or config.scheduler_adapter == "auto"
                                 and isinstance(control, VLLM030SchedulerProcess))
@@ -313,12 +297,13 @@ class ServingScheduler:
             if prepare_batch is not None:
                 plan = prepare_batch(step, prompt_lengths)
             else:
-                graphs = self.table_graphs
-                plan = graphs.lookup(step, prompt_lengths) if graphs is not None else None
-                if plan is None:
-                    plan = prepare_scheduled_step(self.execution, step, source_prompt_lengths=prompt_lengths)
-                    if graphs is not None:
-                        graphs.remember(step, prompt_lengths, plan)
+                owners = None
+                if (getattr(self.execution, "sysprism_detail", None) is not None
+                        or getattr(self.execution, "dev_reference", None) is not None):
+                    owners = {(p.pool_name, p.rank): p.satellite_id
+                              for p in self.batch_executor.placements.values()}
+                plan = prepare_scheduled_step(self.execution, step, source_prompt_lengths=prompt_lengths,
+                                              owners=owners)
         self._start_planned_step(step, plan)
 
     def _start_planned_step(self, step, plan):

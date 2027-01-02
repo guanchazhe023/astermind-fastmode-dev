@@ -1,0 +1,49 @@
+# NVIDIA GB300 NVL4. Per GPU, decimal bytes and FLOP/s.
+# User-supplied rated scenario, 2026-12-21. No native launch or sustained-rate claim.
+# User NVL4 per-GPU rates. FP16 follows the paired FP16/BF16 pipe.
+# Platform reference: https://www.nvidia.com/en-us/data-center/nvlink/
+# Tabulated FP4: 15000 TFLOP/s. Weight precision alone does not select FP4 arithmetic.
+hardware_id: nvidia_gb300_nvl4
+clock_domains: {}
+components:
+  - name: tensor_bf16
+    count: 1
+    type: compute
+    role: compute_tensor
+    scope: shared
+    capacity_per_second: 2500000000000000
+  - name: tensor_fp16
+    count: 1
+    type: compute
+    role: compute_tensor_fp16
+    scope: shared
+    capacity_per_second: 2500000000000000
+  - name: tensor_fp8
+    count: 1
+    type: compute
+    role: compute_tensor_fp8
+    scope: shared
+    capacity_per_second: 5000000000000000
+  - name: dram
+    count: 1
+    type: memory
+    role: dram
+    scope: shared
+    capacity_per_second: 8000000000000
+    size_bytes: 288000000000
+resource_groups: []
+memory_subsystem:
+  l2_partition_count: 1
+scheduling: {}
+# One endpoint shared by all peers. 1800 GB/s bidirectional / 2.
+interconnect:
+  scale_up_link: nvlink5
+  scale_up_domain_kind: fixed_system
+  scale_up_max_devices: 4
+  scale_up_unidir_bw_GB_s: 900
+  parameter_source: user_supplied_2026_12_21_nvidia_gb300_nvl4_nvlink5_bidirectional
+features:
+  kernel_memory_model: roofline
+  kernel_dtype: bf16
+  async_output_release: self
+  parameter_source: user_supplied_2026_12_21_nvidia_gb300_nvl4_per_gpu

@@ -1,12 +1,8 @@
-"""Run a compiled Fast scenario with Midlayer timing in offline summary mode.
+"""Run a compiled Fast scenario with SysPrism timing in offline summary mode.
 
 Run from the checkout root with PYTHONPATH=. and the ordinary native vLLM
 environment. Supply a complete SimulationConfig, including requests and paths
 valid from the current directory. No model, topology or KV settings are added.
-The legacy fast_approximate_decode and fast_approximate_prefill flags
-retain offline scheduling options. fast_decode_reuse_window > 1 enables
-approximate Decode timing reuse. fast_prefill_reuse enables it for
-matching Prefill and Mixed batches independently of pure Decode.
 With count-only communication logs, disjoint capacity pools may advance
 independently. Detailed trace row counts are not comparable in that mode.
 A missing summary.json means the output directory is incomplete.
@@ -35,27 +31,15 @@ def write_rows(folder, name, rows):
 
 def describe_run(cfg):
     """Report parsed defaults without serializing the workload or topology."""
-    tables = {cell.id: cell.kernel_table_policy for cell in cfg.cells if cell.kernel_table_file}
-    pricing = "midlayer_calibrated_operator_graph"
-    if tables:
-        pricing = "offline_kernel_table" if len(tables) == len(cfg.cells) else "mixed"
     effective = cfg.routing.policy
     legacy = cfg.communication.routing_policy
     declared = "routing_policy" in cfg.communication.model_fields_set
     notices = []
-    if cfg.fast_prefill_reuse:
-        notices.append("Approximate Prefill and Mixed duration reuse enabled for eligible Cells.")
-    if cfg.fast_decode_reuse_window > 1:
-        notices.append(f"Approximate Decode duration reuse enabled for eligible Cells "
-                       f"(maximum window {cfg.fast_decode_reuse_window} steps).")
-    if getattr(cfg, "fast_approximate_decode", False) or getattr(cfg, "fast_approximate_prefill", False):
-        notices.append("Legacy fast_approximate flags do not enable shape projections or Decode folding.")
     if declared and effective != legacy:
         notices.append(f"Device routing uses routing.policy={effective}. "
                        f"communication.routing_policy={legacy} does not override it.")
     return dict(
-        fast_operator_model=pricing,
-        kernel_table_policies=tables,
+        fast_operator_model="sysprism_two_step",
         routing_policy=effective,
         routing_source="routing.policy" if "policy" in cfg.routing.model_fields_set else "default",
         communication_routing_policy=legacy if declared else None,
@@ -63,12 +47,6 @@ def describe_run(cfg):
                         else cfg.cell_selection.model_dump(mode="json")),
         output_delivery=cfg.output_delivery,
         fast_cell_local_history=cfg.fast_cell_local_history,
-        requested_fast_approximate_decode=getattr(cfg, "fast_approximate_decode", False),
-        requested_fast_approximate_prefill=getattr(cfg, "fast_approximate_prefill", False),
-        fast_approximate_decode=False,
-        fast_decode_reuse_window=cfg.fast_decode_reuse_window,
-        fast_prefill_reuse=cfg.fast_prefill_reuse,
-        fast_approximate_prefill=False,
         declared_formation_links=len(cfg.fast_formation_distances_km),
         orbital_frames=bool(cfg.fast_orbital_route_frames),
         prepared_device_frames=bool(cfg.fast_device_route_frames),
@@ -117,8 +95,6 @@ def main():
         settings.update(arrival_window_ns=window_ns, horizon_ns=cfg.horizon_ns)
     settings.update(requested_compute_mode=cfg.compute_mode, compute_mode=cfg.compute_mode,
                     detail_prediction_method="midlayer")
-    print(f"Fast Mode uses offline Kernel tables in {len(settings['kernel_table_policies'])}"
-          f"/{len(cfg.cells)} Cells.", file=sys.stderr)
     settings.update(compress_trace=args.compress_trace, count_communication_events=args.count_communication_events)
     for message in settings["warnings"]:
         print("Warning. " + message, file=sys.stderr)
@@ -135,8 +111,8 @@ def main():
                         output_delivery=result["measurement"]["output_delivery"])
         ended = perf_counter()
         report = summary.report()
-        if (args.count_communication_events or cfg.fast_approximate_decode
-                or cfg.fast_approximate_prefill) and sim.request_driver is not None:
+        settings["fast_backends"] = result["measurement"].get("fast_backends", {})
+        if args.count_communication_events and sim.request_driver is not None:
             report["request_driver"] = dict(sim.request_driver.counts)
     hits = report.pop("scheduler_hit_tokens")
     content = report.pop("content_hit_tokens")

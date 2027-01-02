@@ -121,6 +121,8 @@ class OrderedWaves:
         comm.generation += self.allocations
         comm.stats["rate_allocations"] += self.allocations
         comm.isl.version += self.allocations
+        for op, offset in zip(self.ops, self.trace_offsets):
+            op.replay_energy(at + offset)
         relay.end = finish
         relay.remaining = 0
         relay.events.clear()

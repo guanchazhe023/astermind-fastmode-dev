@@ -1,0 +1,34 @@
+{
+  "service": "aiv_int32_strided_block_compaction",
+  "lookup_policy": "exact_only",
+  "request_size_unit": "gathered_int32_values",
+  "service_time_unit": "ns_per_request_per_aiv",
+  "service_time_ns_by_request_size": {
+    "1": 98.54166666666667,
+    "2": 98.22916666666666,
+    "4": 98.22916666666666,
+    "8": 98.33333333333333
+  },
+  "production_or_evaluation_duration_consumed": false,
+  "software": "CANN 8.5.1, Ascend910B2",
+  "scope": "INT32 values at 32-byte UB spacing. Two dependent 16x16 halfword transposes with source pitch 2848 and final destination pitch 2992 enclose one UB DataCopy with nburst equal to the input count, burst length 2, source stride 14 and destination stride zero. GM gathering and output traffic lie outside the measured interval.",
+  "capture": "profiler_output/kernel_performance/microbench/ascend_910b/unified_grouped_merge_20261128/transpose_s6_2.tar.gz",
+  "capture_sha256": "92ef7f4cb707321f277a4b332da73015dec19366b606950c9f7101dfbd240334",
+  "file_sha256": {
+    "SOURCE.sha256": "ab3ed41d95a58ff4b3b2a7a7b259186d5496e743bf0954d24a845d4f0264cb56",
+    "transpose_s6_kernel.cpp": "e83338ed2b8233e6e9a44f52d83e6bc9ab7886f99dcf10edad2e54fbabae383c",
+    "transpose_s6_main.cpp": "c08862c3ef0d38f23e78023eb2548c04d1f556e08fe551fc913545487461a83b",
+    "device_aiv.o": "49f7f3133533167e224ebcfbb92badf660e80df37f1fc33eec17ba5ce0997e6d",
+    "full.csv": "814de9e72e87d1429dc23b7c6e8a088db8201f4456600aea7f14ee651188e52f",
+    "analyze.py": "1f4ee8e885eff235bb56ed703e9d71d96e375de3e093b17fb9919b04aa6aa988",
+    "plan.json": "020671b634d1c4004e1d3517b5718ebae28cba22bd7fc7b8f82e500c39b5a44c"
+  },
+  "clock_ns_per_tick": 20,
+  "validated_workers": [
+    1,
+    20,
+    48
+  ],
+  "max_heldout_ape": 0.0052742616033756235,
+  "method": "Subtract matched UB reset and fence control. Derive at one worker on the first pattern from the 32-to-128-call increments in rounds 1 and 2. Validate two value patterns, the 128-to-256-call increment and independent round 3, with value and guard checks on every launched worker."
+}

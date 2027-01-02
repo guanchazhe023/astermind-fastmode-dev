@@ -1,0 +1,2513 @@
+{
+ "allowed_use": "An upper envelope on the fraction of the published DRAM read capacity that a finite ld.global.cg read stream achieves at the launch's own CTA thread depth, given the CTA grid and the bytes each CTA streams, inside the measured domain. Dividing compulsory DRAM read bytes by capacity times this fraction gives a completion lower bound.",
+ "derived_model": {
+  "dram_read_capacity_bytes_per_s": 4621128079772.083,
+  "ramp_by_threads": {
+   "128": {
+    "cells": [
+     {
+      "achieved_bytes_per_s": 2934447761194.03,
+      "achieved_fraction_of_dram_read_capacity": 0.635006801486177,
+      "bytes_per_cta": 786432,
+      "grid_ctas": 56,
+      "relative_spread": 0.08102345415778252
+     },
+     {
+      "achieved_bytes_per_s": 2288039900249.3765,
+      "achieved_fraction_of_dram_read_capacity": 0.4951258352402611,
+      "bytes_per_cta": 1048576,
+      "grid_ctas": 56,
+      "relative_spread": 0.07231916302992518
+     },
+     {
+      "achieved_bytes_per_s": 2487809194950.149,
+      "achieved_fraction_of_dram_read_capacity": 0.5383553868242599,
+      "bytes_per_cta": 1310720,
+      "grid_ctas": 56,
+      "relative_spread": 0.054229970655842286
+     },
+     {
+      "achieved_bytes_per_s": 2541562400206.671,
+      "achieved_fraction_of_dram_read_capacity": 0.5499874395024391,
+      "bytes_per_cta": 1572864,
+      "grid_ctas": 56,
+      "relative_spread": 0.05540163479344523
+     },
+     {
+      "achieved_bytes_per_s": 2615035764071.769,
+      "achieved_fraction_of_dram_read_capacity": 0.565886882797835,
+      "bytes_per_cta": 1835008,
+      "grid_ctas": 56,
+      "relative_spread": 0.07817584288029697
+     },
+     {
+      "achieved_bytes_per_s": 2720545526303.1523,
+      "achieved_fraction_of_dram_read_capacity": 0.5887189187011954,
+      "bytes_per_cta": 2097152,
+      "grid_ctas": 56,
+      "relative_spread": 0.048925059096435713
+     },
+     {
+      "achieved_bytes_per_s": 2809259086215.154,
+      "achieved_fraction_of_dram_read_capacity": 0.6079163004617929,
+      "bytes_per_cta": 2621440,
+      "grid_ctas": 56,
+      "relative_spread": 0.0551132703443292
+     },
+     {
+      "achieved_bytes_per_s": 2900870699206.581,
+      "achieved_fraction_of_dram_read_capacity": 0.6277408133101677,
+      "bytes_per_cta": 3670016,
+      "grid_ctas": 56,
+      "relative_spread": 0.033875379663135974
+     },
+     {
+      "achieved_bytes_per_s": 2957305361637.4727,
+      "achieved_fraction_of_dram_read_capacity": 0.6399531262901782,
+      "bytes_per_cta": 4194304,
+      "grid_ctas": 56,
+      "relative_spread": 0.03102341822341588
+     },
+     {
+      "achieved_bytes_per_s": 3060897494289.4463,
+      "achieved_fraction_of_dram_read_capacity": 0.6623701921805231,
+      "bytes_per_cta": 6291456,
+      "grid_ctas": 56,
+      "relative_spread": 0.022796749621127432
+     },
+     {
+      "achieved_bytes_per_s": 3086270039296.9873,
+      "achieved_fraction_of_dram_read_capacity": 0.6678607443940839,
+      "bytes_per_cta": 7340032,
+      "grid_ctas": 56,
+      "relative_spread": 0.017779935894852696
+     },
+     {
+      "achieved_bytes_per_s": 3118110450297.3657,
+      "achieved_fraction_of_dram_read_capacity": 0.6747509258499395,
+      "bytes_per_cta": 8388608,
+      "grid_ctas": 56,
+      "relative_spread": 0.03674599750424812
+     },
+     {
+      "achieved_bytes_per_s": 3146447103629.568,
+      "achieved_fraction_of_dram_read_capacity": 0.6808829033331516,
+      "bytes_per_cta": 10485760,
+      "grid_ctas": 56,
+      "relative_spread": 0.01920437298513663
+     },
+     {
+      "achieved_bytes_per_s": 3119877502836.918,
+      "achieved_fraction_of_dram_read_capacity": 0.6751333113863385,
+      "bytes_per_cta": 12582912,
+      "grid_ctas": 56,
+      "relative_spread": 0.02847830843161197
+     },
+     {
+      "achieved_bytes_per_s": 3198868235639.947,
+      "achieved_fraction_of_dram_read_capacity": 0.6922266988535226,
+      "bytes_per_cta": 14680064,
+      "grid_ctas": 56,
+      "relative_spread": 0.010210453545147675
+     },
+     {
+      "achieved_bytes_per_s": 3203505455477.6074,
+      "achieved_fraction_of_dram_read_capacity": 0.6932301810677376,
+      "bytes_per_cta": 16777216,
+      "grid_ctas": 56,
+      "relative_spread": 0.008837960160291296
+     },
+     {
+      "achieved_bytes_per_s": 2647919331224.712,
+      "achieved_fraction_of_dram_read_capacity": 0.5730028005099804,
+      "bytes_per_cta": 786432,
+      "grid_ctas": 64,
+      "relative_spread": 0.04545460045531359
+     },
+     {
+      "achieved_bytes_per_s": 2557502341558.5996,
+      "achieved_fraction_of_dram_read_capacity": 0.5534368010169364,
+      "bytes_per_cta": 1048576,
+      "grid_ctas": 64,
+      "relative_spread": 0.07195117866039714
+     },
+     {
+      "achieved_bytes_per_s": 2664064956044.6846,
+      "achieved_fraction_of_dram_read_capacity": 0.5764966713876665,
+      "bytes_per_cta": 1310720,
+      "grid_ctas": 64,
+      "relative_spread": 0.06707320035971787
+     },
+     {
+      "achieved_bytes_per_s": 2811195631948.2905,
+      "achieved_fraction_of_dram_read_capacity": 0.6083353638808774,
+      "bytes_per_cta": 1572864,
+      "grid_ctas": 64,
+      "relative_spread": 0.0688114368629514
+     },
+     {
+      "achieved_bytes_per_s": 2894334384858.044,
+      "achieved_fraction_of_dram_read_capacity": 0.6263263720231693,
+      "bytes_per_cta": 1835008,
+      "grid_ctas": 64,
+      "relative_spread": 0.06309150729495278
+     },
+     {
+      "achieved_bytes_per_s": 3004515692055.0747,
+      "achieved_fraction_of_dram_read_capacity": 0.6501693180084417,
+      "bytes_per_cta": 2097152,
+      "grid_ctas": 64,
+      "relative_spread": 0.03653297285698029
+     },
+     {
+      "achieved_bytes_per_s": 3096798639559.9272,
+      "achieved_fraction_of_dram_read_capacity": 0.6701391058853022,
+      "bytes_per_cta": 2621440,
+      "grid_ctas": 64,
+      "relative_spread": 0.0431187249541996
+     },
+     {
+      "achieved_bytes_per_s": 3166309008555.6113,
+      "achieved_fraction_of_dram_read_capacity": 0.6851809674818136,
+      "bytes_per_cta": 3145728,
+      "grid_ctas": 64,
+      "relative_spread": 0.0835429510568697
+     },
+     {
+      "achieved_bytes_per_s": 3222138541366.41,
+      "achieved_fraction_of_dram_read_capacity": 0.6972623319986682,
+      "bytes_per_cta": 3670016,
+      "grid_ctas": 64,
+      "relative_spread": 0.04741006105080878
+     },
+     {
+      "achieved_bytes_per_s": 3292232258334.1777,
+      "achieved_fraction_of_dram_read_capacity": 0.7124304285668172,
+      "bytes_per_cta": 4194304,
+      "grid_ctas": 64,
+      "relative_spread": 0.01883825503242113
+     },
+     {
+      "achieved_bytes_per_s": 3341542483514.8525,
+      "achieved_fraction_of_dram_read_capacity": 0.7231010320059468,
+      "bytes_per_cta": 5242880,
+      "grid_ctas": 64,
+      "relative_spread": 0.035691574122398095
+     },
+     {
+      "achieved_bytes_per_s": 3410003309790.0283,
+      "achieved_fraction_of_dram_read_capacity": 0.7379157753096105,
+      "bytes_per_cta": 6291456,
+      "grid_ctas": 64,
+      "relative_spread": 0.055013534129633085
+     },
+     {
+      "achieved_bytes_per_s": 3422724302821.326,
+      "achieved_fraction_of_dram_read_capacity": 0.7406685648475116,
+      "bytes_per_cta": 7340032,
+      "grid_ctas": 64,
+      "relative_spread": 0.019351816396297752
+     },
+     {
+      "achieved_bytes_per_s": 3446429056328.1523,
+      "achieved_fraction_of_dram_read_capacity": 0.7457982113532184,
+      "bytes_per_cta": 8388608,
+      "grid_ctas": 64,
+      "relative_spread": 0.011298217105262118
+     },
+     {
+      "achieved_bytes_per_s": 3478440851102.7905,
+      "achieved_fraction_of_dram_read_capacity": 0.7527254798084604,
+      "bytes_per_cta": 10485760,
+      "grid_ctas": 64,
+      "relative_spread": 0.009122605276980991
+     },
+     {
+      "achieved_bytes_per_s": 3485571176049.2935,
+      "achieved_fraction_of_dram_read_capacity": 0.7542684634313802,
+      "bytes_per_cta": 12582912,
+      "grid_ctas": 64,
+      "relative_spread": 0.023961240374128875
+     },
+     {
+      "achieved_bytes_per_s": 3520821227971.139,
+      "achieved_fraction_of_dram_read_capacity": 0.7618964822426624,
+      "bytes_per_cta": 14680064,
+      "grid_ctas": 64,
+      "relative_spread": 0.012591449159007843
+     },
+     {
+      "achieved_bytes_per_s": 3526847909194.242,
+      "achieved_fraction_of_dram_read_capacity": 0.76320064025756,
+      "bytes_per_cta": 16777216,
+      "grid_ctas": 64,
+      "relative_spread": 0.023228928391513932
+     },
+     {
+      "achieved_bytes_per_s": 3064020903572.277,
+      "achieved_fraction_of_dram_read_capacity": 0.6630460897598398,
+      "bytes_per_cta": 786432,
+      "grid_ctas": 96,
+      "relative_spread": 0.0610389635161917
+     },
+     {
+      "achieved_bytes_per_s": 3328812808492.487,
+      "achieved_fraction_of_dram_read_capacity": 0.7203463637079425,
+      "bytes_per_cta": 1048576,
+      "grid_ctas": 96,
+      "relative_spread": 0.081481484175975
+     },
+     {
+      "achieved_bytes_per_s": 3526600896860.9863,
+      "achieved_fraction_of_dram_read_capacity": 0.7631471874363025,
+      "bytes_per_cta": 1310720,
+      "grid_ctas": 96,
+      "relative_spread": 0.08968604260089685
+     },
+     {
+      "achieved_bytes_per_s": 3566585202503.08,
+      "achieved_fraction_of_dram_read_capacity": 0.7717996863395715,
+      "bytes_per_cta": 1572864,
+      "grid_ctas": 96,
+      "relative_spread": 0.05064250522687581
+     },
+     {
+      "achieved_bytes_per_s": 3813003636363.636,
+      "achieved_fraction_of_dram_read_capacity": 0.8251239893250689,
+      "bytes_per_cta": 2097152,
+      "grid_ctas": 96,
+      "relative_spread": 0.053333390151515093
+     },
+     {
+      "achieved_bytes_per_s": 3917469591050.9956,
+      "achieved_fraction_of_dram_read_capacity": 0.8477301480127354,
+      "bytes_per_cta": 3145728,
+      "grid_ctas": 96,
+      "relative_spread": 0.07139888364982579
+     },
+     {
+      "achieved_bytes_per_s": 4019732886765.227,
+      "achieved_fraction_of_dram_read_capacity": 0.8698596570739244,
+      "bytes_per_cta": 3670016,
+      "grid_ctas": 96,
+      "relative_spread": 0.02446141467442799
+     },
+     {
+      "achieved_bytes_per_s": 4070822346420.8345,
+      "achieved_fraction_of_dram_read_capacity": 0.8809152821883288,
+      "bytes_per_cta": 4194304,
+      "grid_ctas": 96,
+      "relative_spread": 0.019411183482174327
+     },
+     {
+      "achieved_bytes_per_s": 4125004001524.4556,
+      "achieved_fraction_of_dram_read_capacity": 0.8926400502900372,
+      "bytes_per_cta": 5242880,
+      "grid_ctas": 96,
+      "relative_spread": 0.013113009984149689
+     },
+     {
+      "achieved_bytes_per_s": 4148212576309.9214,
+      "achieved_fraction_of_dram_read_capacity": 0.8976623250214077,
+      "bytes_per_cta": 6291456,
+      "grid_ctas": 96,
+      "relative_spread": 0.02527476544197391
+     },
+     {
+      "achieved_bytes_per_s": 4205518867176.239,
+      "achieved_fraction_of_dram_read_capacity": 0.9100632561094602,
+      "bytes_per_cta": 7340032,
+      "grid_ctas": 96,
+      "relative_spread": 0.08403363435949318
+     },
+     {
+      "achieved_bytes_per_s": 4211853323035.7744,
+      "achieved_fraction_of_dram_read_capacity": 0.9114340157487056,
+      "bytes_per_cta": 8388608,
+      "grid_ctas": 96,
+      "relative_spread": 0.021087871008035594
+     },
+     {
+      "achieved_bytes_per_s": 4250409529763.1514,
+      "achieved_fraction_of_dram_read_capacity": 0.9197774777912635,
+      "bytes_per_cta": 10485760,
+      "grid_ctas": 96,
+      "relative_spread": 0.0189163167663754
+     },
+     {
+      "achieved_bytes_per_s": 4259137447976.0493,
+      "achieved_fraction_of_dram_read_capacity": 0.9216661764081884,
+      "bytes_per_cta": 12582912,
+      "grid_ctas": 96,
+      "relative_spread": 0.014667779363623056
+     },
+     {
+      "achieved_bytes_per_s": 4294509372056.6562,
+      "achieved_fraction_of_dram_read_capacity": 0.9293205680350812,
+      "bytes_per_cta": 14680064,
+      "grid_ctas": 96,
+      "relative_spread": 0.01218910941695933
+     },
+     {
+      "achieved_bytes_per_s": 4289019957928.152,
+      "achieved_fraction_of_dram_read_capacity": 0.9281326732107562,
+      "bytes_per_cta": 16777216,
+      "grid_ctas": 96,
+      "relative_spread": 0.012611861188503262
+     },
+     {
+      "achieved_bytes_per_s": 3395647668393.782,
+      "achieved_fraction_of_dram_read_capacity": 0.7348092521515348,
+      "bytes_per_cta": 1048576,
+      "grid_ctas": 100,
+      "relative_spread": 0.05699485103626944
+     },
+     {
+      "achieved_bytes_per_s": 3509854233347.9478,
+      "achieved_fraction_of_dram_read_capacity": 0.7595232533613429,
+      "bytes_per_cta": 1310720,
+      "grid_ctas": 100,
+      "relative_spread": 0.07026558295132883
+     },
+     {
+      "achieved_bytes_per_s": 3622107673685.236,
+      "achieved_fraction_of_dram_read_capacity": 0.7838146035250944,
+      "bytes_per_cta": 1572864,
+      "grid_ctas": 100,
+      "relative_spread": 0.0383198470504754
+     },
+     {
+      "achieved_bytes_per_s": 3713989637305.699,
+      "achieved_fraction_of_dram_read_capacity": 0.8036976195407411,
+      "bytes_per_cta": 1835008,
+      "grid_ctas": 100,
+      "relative_spread": 0.06865284974093264
+     },
+     {
+      "achieved_bytes_per_s": 3967070398020.7505,
+      "achieved_fraction_of_dram_read_capacity": 0.8584636325891251,
+      "bytes_per_cta": 2621440,
+      "grid_ctas": 100,
+      "relative_spread": 0.031961290797274104
+     },
+     {
+      "achieved_bytes_per_s": 4005867868636.21,
+      "achieved_fraction_of_dram_read_capacity": 0.8668593035044772,
+      "bytes_per_cta": 3145728,
+      "grid_ctas": 100,
+      "relative_spread": 0.04156472744588625
+     },
+     {
+      "achieved_bytes_per_s": 4046859651703.8555,
+      "achieved_fraction_of_dram_read_capacity": 0.8757298178810593,
+      "bytes_per_cta": 3670016,
+      "grid_ctas": 100,
+      "relative_spread": 0.02328857232023146
+     },
+     {
+      "achieved_bytes_per_s": 4085785575960.3486,
+      "achieved_fraction_of_dram_read_capacity": 0.8841532858275294,
+      "bytes_per_cta": 4194304,
+      "grid_ctas": 100,
+      "relative_spread": 0.026807970569747184
+     },
+     {
+      "achieved_bytes_per_s": 4178526086068.2583,
+      "achieved_fraction_of_dram_read_capacity": 0.9042220890519758,
+      "bytes_per_cta": 5242880,
+      "grid_ctas": 100,
+      "relative_spread": 0.014537044816550958
+     },
+     {
+      "achieved_bytes_per_s": 4192962168246.917,
+      "achieved_fraction_of_dram_read_capacity": 0.9073460193844523,
+      "bytes_per_cta": 6291456,
+      "grid_ctas": 100,
+      "relative_spread": 0.02111325666893419
+     },
+     {
+      "achieved_bytes_per_s": 4260326869774.291,
+      "achieved_fraction_of_dram_read_capacity": 0.9219235641666986,
+      "bytes_per_cta": 7340032,
+      "grid_ctas": 100,
+      "relative_spread": 0.020802365685350266
+     },
+     {
+      "achieved_bytes_per_s": 4261118465370.5645,
+      "achieved_fraction_of_dram_read_capacity": 0.9220948633781918,
+      "bytes_per_cta": 8388608,
+      "grid_ctas": 100,
+      "relative_spread": 0.018530549573224614
+     },
+     {
+      "achieved_bytes_per_s": 4289566591923.8467,
+      "achieved_fraction_of_dram_read_capacity": 0.9282509633741661,
+      "bytes_per_cta": 10485760,
+      "grid_ctas": 100,
+      "relative_spread": 0.011781617887281878
+     },
+     {
+      "achieved_bytes_per_s": 4304028153514.4395,
+      "achieved_fraction_of_dram_read_capacity": 0.931380407384579,
+      "bytes_per_cta": 12582912,
+      "grid_ctas": 100,
+      "relative_spread": 0.015324010569163543
+     },
+     {
+      "achieved_bytes_per_s": 4347535909127.7495,
+      "achieved_fraction_of_dram_read_capacity": 0.9407953716232363,
+      "bytes_per_cta": 14680064,
+      "grid_ctas": 100,
+      "relative_spread": 0.022270629447720083
+     },
+     {
+      "achieved_bytes_per_s": 4343728195633.1787,
+      "achieved_fraction_of_dram_read_capacity": 0.9399713924067247,
+      "bytes_per_cta": 16777216,
+      "grid_ctas": 100,
+      "relative_spread": 0.015658642092240046
+     },
+     {
+      "achieved_bytes_per_s": 2726609212481.4263,
+      "achieved_fraction_of_dram_read_capacity": 0.5900310844913661,
+      "bytes_per_cta": 524288,
+      "grid_ctas": 112,
+      "relative_spread": 0.05349182763744428
+     },
+     {
+      "achieved_bytes_per_s": 3124304199772.9854,
+      "achieved_fraction_of_dram_read_capacity": 0.6760912369966335,
+      "bytes_per_cta": 786432,
+      "grid_ctas": 112,
+      "relative_spread": 0.08059020289443813
+     },
+     {
+      "achieved_bytes_per_s": 3423522388059.701,
+      "achieved_fraction_of_dram_read_capacity": 0.7408412684005399,
+      "bytes_per_cta": 1048576,
+      "grid_ctas": 112,
+      "relative_spread": 0.09701489622201502
+     },
+     {
+      "achieved_bytes_per_s": 3662690542608.73,
+      "achieved_fraction_of_dram_read_capacity": 0.792596629953043,
+      "bytes_per_cta": 1572864,
+      "grid_ctas": 112,
+      "relative_spread": 0.06852958523516339
+     },
+     {
+      "achieved_bytes_per_s": 3914683798578.0635,
+      "achieved_fraction_of_dram_read_capacity": 0.8471273098258593,
+      "bytes_per_cta": 2097152,
+      "grid_ctas": 112,
+      "relative_spread": 0.04266661737777689
+     },
+     {
+      "achieved_bytes_per_s": 4024140516343.497,
+      "achieved_fraction_of_dram_read_capacity": 0.8708134565579863,
+      "bytes_per_cta": 2621440,
+      "grid_ctas": 112,
+      "relative_spread": 0.027631580083535365
+     },
+     {
+      "achieved_bytes_per_s": 4099049935999.7437,
+      "achieved_fraction_of_dram_read_capacity": 0.8870236585612904,
+      "bytes_per_cta": 3145728,
+      "grid_ctas": 112,
+      "relative_spread": 0.038719227460899376
+     },
+     {
+      "achieved_bytes_per_s": 4143566326303.4375,
+      "achieved_fraction_of_dram_read_capacity": 0.8966568887023363,
+      "bytes_per_cta": 3670016,
+      "grid_ctas": 112,
+      "relative_spread": 0.035483839652706496
+     },
+     {
+      "achieved_bytes_per_s": 4188320796763.2163,
+      "achieved_fraction_of_dram_read_capacity": 0.9063416387649197,
+      "bytes_per_cta": 4194304,
+      "grid_ctas": 112,
+      "relative_spread": 0.016547780399815776
+     },
+     {
+      "achieved_bytes_per_s": 4277407863091.377,
+      "achieved_fraction_of_dram_read_capacity": 0.9256198463346511,
+      "bytes_per_cta": 5242880,
+      "grid_ctas": 112,
+      "relative_spread": 0.02727277058169036
+     },
+     {
+      "achieved_bytes_per_s": 4280734007086.7266,
+      "achieved_fraction_of_dram_read_capacity": 0.9263396151741925,
+      "bytes_per_cta": 6291456,
+      "grid_ctas": 112,
+      "relative_spread": 0.02624414334365114
+     },
+     {
+      "achieved_bytes_per_s": 4330037577481.1597,
+      "achieved_fraction_of_dram_read_capacity": 0.9370087785350282,
+      "bytes_per_cta": 7340032,
+      "grid_ctas": 112,
+      "relative_spread": 0.02325967661184143
+     },
+     {
+      "achieved_bytes_per_s": 4329125371655.9033,
+      "achieved_fraction_of_dram_read_capacity": 0.9368113795862196,
+      "bytes_per_cta": 8388608,
+      "grid_ctas": 112,
+      "relative_spread": 0.0209377950912139
+     },
+     {
+      "achieved_bytes_per_s": 4397335382139.2095,
+      "achieved_fraction_of_dram_read_capacity": 0.9515718470101545,
+      "bytes_per_cta": 10485760,
+      "grid_ctas": 112,
+      "relative_spread": 0.047208214929553634
+     },
+     {
+      "achieved_bytes_per_s": 4406222118286.925,
+      "achieved_fraction_of_dram_read_capacity": 0.9534949134117577,
+      "bytes_per_cta": 12582912,
+      "grid_ctas": 112,
+      "relative_spread": 0.009404633155124688
+     },
+     {
+      "achieved_bytes_per_s": 4436596518201.13,
+      "achieved_fraction_of_dram_read_capacity": 0.9600678539124035,
+      "bytes_per_cta": 14680064,
+      "grid_ctas": 112,
+      "relative_spread": 0.016751584042567554
+     },
+     {
+      "achieved_bytes_per_s": 4439759377451.026,
+      "achieved_fraction_of_dram_read_capacity": 0.9607522883611567,
+      "bytes_per_cta": 16777216,
+      "grid_ctas": 112,
+      "relative_spread": 0.012853534565885434
+     },
+     {
+      "achieved_bytes_per_s": 3615779310344.8276,
+      "achieved_fraction_of_dram_read_capacity": 0.7824451622910136,
+      "bytes_per_cta": 393216,
+      "grid_ctas": 128,
+      "relative_spread": 0.09655172413793103
+     },
+     {
+      "achieved_bytes_per_s": 3052622998544.3955,
+      "achieved_fraction_of_dram_read_capacity": 0.6605796129967799,
+      "bytes_per_cta": 524288,
+      "grid_ctas": 128,
+      "relative_spread": 0.07860266557496362
+     },
+     {
+      "achieved_bytes_per_s": 3852698175380.7827,
+      "achieved_fraction_of_dram_read_capacity": 0.833713783490459,
+      "bytes_per_cta": 1572864,
+      "grid_ctas": 128,
+      "relative_spread": 0.046540111117194416
+     },
+     {
+      "achieved_bytes_per_s": 4017532704485.9297,
+      "achieved_fraction_of_dram_read_capacity": 0.8693835433974981,
+      "bytes_per_cta": 1835008,
+      "grid_ctas": 128,
+      "relative_spread": 0.0492611367426498
+     },
+     {
+      "achieved_bytes_per_s": 4054426415370.5415,
+      "achieved_fraction_of_dram_read_capacity": 0.8773672456986971,
+      "bytes_per_cta": 2097152,
+      "grid_ctas": 128,
+      "relative_spread": 0.037699327504208936
+     },
+     {
+      "achieved_bytes_per_s": 4133133622388.648,
+      "achieved_fraction_of_dram_read_capacity": 0.8943992789294204,
+      "bytes_per_cta": 2621440,
+      "grid_ctas": 128,
+      "relative_spread": 0.018919947280252303
+     },
+     {
+      "achieved_bytes_per_s": 4206924818276.964,
+      "achieved_fraction_of_dram_read_capacity": 0.9103675002412943,
+      "bytes_per_cta": 3145728,
+      "grid_ctas": 128,
+      "relative_spread": 0.014376494215735655
+     },
+     {
+      "achieved_bytes_per_s": 4299645413401.27,
+      "achieved_fraction_of_dram_read_capacity": 0.9304319939155055,
+      "bytes_per_cta": 4194304,
+      "grid_ctas": 128,
+      "relative_spread": 0.02895948461428788
+     },
+     {
+      "achieved_bytes_per_s": 4324916561241.6846,
+      "achieved_fraction_of_dram_read_capacity": 0.9359006040479606,
+      "bytes_per_cta": 5242880,
+      "grid_ctas": 128,
+      "relative_spread": 0.05114457332332529
+     },
+     {
+      "achieved_bytes_per_s": 4380473984642.526,
+      "achieved_fraction_of_dram_read_capacity": 0.9479230848019633,
+      "bytes_per_cta": 6291456,
+      "grid_ctas": 128,
+      "relative_spread": 0.028372431469718188
+     },
+     {
+      "achieved_bytes_per_s": 4423704685852.041,
+      "achieved_fraction_of_dram_read_capacity": 0.957278095194068,
+      "bytes_per_cta": 7340032,
+      "grid_ctas": 128,
+      "relative_spread": 0.02802470995931897
+     },
+     {
+      "achieved_bytes_per_s": 4466301986370.686,
+      "achieved_fraction_of_dram_read_capacity": 0.9664960393374266,
+      "bytes_per_cta": 10485760,
+      "grid_ctas": 128,
+      "relative_spread": 0.012139226286967493
+     },
+     {
+      "achieved_bytes_per_s": 4481891962552.795,
+      "achieved_fraction_of_dram_read_capacity": 0.9698696693067734,
+      "bytes_per_cta": 12582912,
+      "grid_ctas": 128,
+      "relative_spread": 0.013446126110265098
+     },
+     {
+      "achieved_bytes_per_s": 4508273099966.854,
+      "achieved_fraction_of_dram_read_capacity": 0.9755784782726049,
+      "bytes_per_cta": 14680064,
+      "grid_ctas": 128,
+      "relative_spread": 0.00660270166223994
+     },
+     {
+      "achieved_bytes_per_s": 4508792345343.848,
+      "achieved_fraction_of_dram_read_capacity": 0.9756908416107403,
+      "bytes_per_cta": 16777216,
+      "grid_ctas": 128,
+      "relative_spread": 0.010884160629613681
+     },
+     {
+      "achieved_bytes_per_s": 3407596750511.973,
+      "achieved_fraction_of_dram_read_capacity": 0.7373950021917675,
+      "bytes_per_cta": 786432,
+      "grid_ctas": 132,
+      "relative_spread": 0.06617647276051984
+     },
+     {
+      "achieved_bytes_per_s": 3684306742022.6455,
+      "achieved_fraction_of_dram_read_capacity": 0.7972743188291717,
+      "bytes_per_cta": 1048576,
+      "grid_ctas": 132,
+      "relative_spread": 0.06899491772239463
+     },
+     {
+      "achieved_bytes_per_s": 3856433752149.468,
+      "achieved_fraction_of_dram_read_capacity": 0.8345221525086294,
+      "bytes_per_cta": 1310720,
+      "grid_ctas": 132,
+      "relative_spread": 0.04921542994863217
+     },
+     {
+      "achieved_bytes_per_s": 4063293743980.1733,
+      "achieved_fraction_of_dram_read_capacity": 0.8792861123599451,
+      "bytes_per_cta": 2097152,
+      "grid_ctas": 132,
+      "relative_spread": 0.03240961274701785
+     },
+     {
+      "achieved_bytes_per_s": 4209202024133.904,
+      "achieved_fraction_of_dram_read_capacity": 0.910860281617969,
+      "bytes_per_cta": 2621440,
+      "grid_ctas": 132,
+      "relative_spread": 0.03736863808875053
+     },
+     {
+      "achieved_bytes_per_s": 4235028634239.788,
+      "achieved_fraction_of_dram_read_capacity": 0.916449092328266,
+      "bytes_per_cta": 3145728,
+      "grid_ctas": 132,
+      "relative_spread": 0.02937336754705109
+     },
+     {
+      "achieved_bytes_per_s": 4270469957686.8823,
+      "achieved_fraction_of_dram_read_capacity": 0.9241185017961036,
+      "bytes_per_cta": 3670016,
+      "grid_ctas": 132,
+      "relative_spread": 0.026234141396332768
+     },
+     {
+      "achieved_bytes_per_s": 4301716659195.9067,
+      "achieved_fraction_of_dram_read_capacity": 0.9308802060747189,
+      "bytes_per_cta": 4194304,
+      "grid_ctas": 132,
+      "relative_spread": 0.016161059862033676
+     },
+     {
+      "achieved_bytes_per_s": 4392136669532.8794,
+      "achieved_fraction_of_dram_read_capacity": 0.9504468592330171,
+      "bytes_per_cta": 5242880,
+      "grid_ctas": 132,
+      "relative_spread": 0.020308661290113446
+     },
+     {
+      "achieved_bytes_per_s": 4395707479939.196,
+      "achieved_fraction_of_dram_read_capacity": 0.9512195732423835,
+      "bytes_per_cta": 6291456,
+      "grid_ctas": 132,
+      "relative_spread": 0.02489836961323164
+     },
+     {
+      "achieved_bytes_per_s": 4435633289141.7,
+      "achieved_fraction_of_dram_read_capacity": 0.9598594136695013,
+      "bytes_per_cta": 7340032,
+      "grid_ctas": 132,
+      "relative_spread": 0.010694385731789886
+     },
+     {
+      "achieved_bytes_per_s": 4428334571202.27,
+      "achieved_fraction_of_dram_read_capacity": 0.9582799902444336,
+      "bytes_per_cta": 8388608,
+      "grid_ctas": 132,
+      "relative_spread": 0.013309423951748896
+     },
+     {
+      "achieved_bytes_per_s": 4477151332224.733,
+      "achieved_fraction_of_dram_read_capacity": 0.968843809333575,
+      "bytes_per_cta": 10485760,
+      "grid_ctas": 132,
+      "relative_spread": 0.009729867288230255
+     },
+     {
+      "achieved_bytes_per_s": 4486516786327.102,
+      "achieved_fraction_of_dram_read_capacity": 0.9708704690453807,
+      "bytes_per_cta": 12582912,
+      "grid_ctas": 132,
+      "relative_spread": 0.010199628454809564
+     },
+     {
+      "achieved_bytes_per_s": 4501915480297.292,
+      "achieved_fraction_of_dram_read_capacity": 0.9742027060456047,
+      "bytes_per_cta": 14680064,
+      "grid_ctas": 132,
+      "relative_spread": 0.00691398421890523
+     },
+     {
+      "achieved_bytes_per_s": 4510298107904.809,
+      "achieved_fraction_of_dram_read_capacity": 0.9760166846808668,
+      "bytes_per_cta": 16777216,
+      "grid_ctas": 132,
+      "relative_spread": 0.0072992637698561826
+     }
+    ],
+    "provenance": {
+     "binary_sha256": "38132c523459217410086def062e72722ed8c73de0dd371c6895501dd8dd5b19",
+     "production_or_evaluation_duration_consumed": false,
+     "report_sha256": "68a79b9daecaea3671938eee521d58b6df093fb63797ff7c8e27643a19a6ec46",
+     "snapshot_sha256": "787575e583ad95fdce105ed3a67b40f1f02e66ad58d3df8186f590a867431843",
+     "source_commit": "cf04dabfa",
+     "source_sha256": "787575e583ad95fdce105ed3a67b40f1f02e66ad58d3df8186f590a867431843"
+    }
+   },
+   "384": {
+    "cells": [
+     {
+      "achieved_bytes_per_s": 2397658536585.3657,
+      "achieved_fraction_of_dram_read_capacity": 0.5188470207265106,
+      "bytes_per_cta": 393216,
+      "grid_ctas": 56,
+      "relative_spread": 0.059233449477351915
+     },
+     {
+      "achieved_bytes_per_s": 2978909090909.091,
+      "achieved_fraction_of_dram_read_capacity": 0.64462811666021,
+      "bytes_per_cta": 524288,
+      "grid_ctas": 56,
+      "relative_spread": 0.08441558441558442
+     },
+     {
+      "achieved_bytes_per_s": 3719610810810.8105,
+      "achieved_fraction_of_dram_read_capacity": 0.8049140267486947,
+      "bytes_per_cta": 786432,
+      "grid_ctas": 56,
+      "relative_spread": 0.08648648648648649
+     },
+     {
+      "achieved_bytes_per_s": 2628951171698.103,
+      "achieved_fraction_of_dram_read_capacity": 0.5688981405223819,
+      "bytes_per_cta": 1048576,
+      "grid_ctas": 56,
+      "relative_spread": 0.04727797961685264
+     },
+     {
+      "achieved_bytes_per_s": 2863620474406.991,
+      "achieved_fraction_of_dram_read_capacity": 0.6196799623325365,
+      "bytes_per_cta": 1310720,
+      "grid_ctas": 56,
+      "relative_spread": 0.056179775280898875
+     },
+     {
+      "achieved_bytes_per_s": 2969268608414.2393,
+      "achieved_fraction_of_dram_read_capacity": 0.6425419415253874,
+      "bytes_per_cta": 1572864,
+      "grid_ctas": 56,
+      "relative_spread": 0.06796116504854369
+     },
+     {
+      "achieved_bytes_per_s": 3102670625080.635,
+      "achieved_fraction_of_dram_read_capacity": 0.671409788155809,
+      "bytes_per_cta": 1835008,
+      "grid_ctas": 56,
+      "relative_spread": 0.07826090212140406
+     },
+     {
+      "achieved_bytes_per_s": 3169271242694.0645,
+      "achieved_fraction_of_dram_read_capacity": 0.6858219871824836,
+      "bytes_per_cta": 2097152,
+      "grid_ctas": 56,
+      "relative_spread": 0.03022444490027096
+     },
+     {
+      "achieved_bytes_per_s": 3288544729199.2666,
+      "achieved_fraction_of_dram_read_capacity": 0.7116324569306159,
+      "bytes_per_cta": 2621440,
+      "grid_ctas": 56,
+      "relative_spread": 0.04086019173700279
+     },
+     {
+      "achieved_bytes_per_s": 3369047735618.1147,
+      "achieved_fraction_of_dram_read_capacity": 0.7290530964431261,
+      "bytes_per_cta": 3145728,
+      "grid_ctas": 56,
+      "relative_spread": 0.047123623011015914
+     },
+     {
+      "achieved_bytes_per_s": 3452972101024.397,
+      "achieved_fraction_of_dram_read_capacity": 0.7472141090698139,
+      "bytes_per_cta": 3670016,
+      "grid_ctas": 56,
+      "relative_spread": 0.018817221418300036
+     },
+     {
+      "achieved_bytes_per_s": 3490267341008.8965,
+      "achieved_fraction_of_dram_read_capacity": 0.7552847012154311,
+      "bytes_per_cta": 4194304,
+      "grid_ctas": 56,
+      "relative_spread": 0.02615310051572452
+     },
+     {
+      "achieved_bytes_per_s": 3581202273155.7925,
+      "achieved_fraction_of_dram_read_capacity": 0.7749627821032867,
+      "bytes_per_cta": 5242880,
+      "grid_ctas": 56,
+      "relative_spread": 0.029664362062460002
+     },
+     {
+      "achieved_bytes_per_s": 3624110487241.4883,
+      "achieved_fraction_of_dram_read_capacity": 0.7842480071273488,
+      "bytes_per_cta": 6291456,
+      "grid_ctas": 56,
+      "relative_spread": 0.02172482857580561
+     },
+     {
+      "achieved_bytes_per_s": 3675266314819.987,
+      "achieved_fraction_of_dram_read_capacity": 0.795317994086252,
+      "bytes_per_cta": 7340032,
+      "grid_ctas": 56,
+      "relative_spread": 0.013161623512846497
+     },
+     {
+      "achieved_bytes_per_s": 3693097658398.714,
+      "achieved_fraction_of_dram_read_capacity": 0.7991766500834272,
+      "bytes_per_cta": 8388608,
+      "grid_ctas": 56,
+      "relative_spread": 0.024402530103634523
+     },
+     {
+      "achieved_bytes_per_s": 3738810010727.129,
+      "achieved_fraction_of_dram_read_capacity": 0.8090686832708452,
+      "bytes_per_cta": 10485760,
+      "grid_ctas": 56,
+      "relative_spread": 0.019559952639569455
+     },
+     {
+      "achieved_bytes_per_s": 3775089359839.377,
+      "achieved_fraction_of_dram_read_capacity": 0.8169194392953434,
+      "bytes_per_cta": 12582912,
+      "grid_ctas": 56,
+      "relative_spread": 0.01834392163492114
+     },
+     {
+      "achieved_bytes_per_s": 3810458546973.106,
+      "achieved_fraction_of_dram_read_capacity": 0.824573238654108,
+      "bytes_per_cta": 14680064,
+      "grid_ctas": 56,
+      "relative_spread": 0.00608129067633327
+     },
+     {
+      "achieved_bytes_per_s": 3803618146839.262,
+      "achieved_fraction_of_dram_read_capacity": 0.8230929940004734,
+      "bytes_per_cta": 16777216,
+      "grid_ctas": 56,
+      "relative_spread": 0.03446038240802521
+     },
+     {
+      "achieved_bytes_per_s": 2639033557046.98,
+      "achieved_fraction_of_dram_read_capacity": 0.5710799422761593,
+      "bytes_per_cta": 393216,
+      "grid_ctas": 64,
+      "relative_spread": 0.0436241610738255
+     },
+     {
+      "achieved_bytes_per_s": 3276800000000.0,
+      "achieved_fraction_of_dram_read_capacity": 0.7090909283262311,
+      "bytes_per_cta": 524288,
+      "grid_ctas": 64,
+      "relative_spread": 0.05625
+     },
+     {
+      "achieved_bytes_per_s": 3190393306896.9756,
+      "achieved_fraction_of_dram_read_capacity": 0.690392746494559,
+      "bytes_per_cta": 786432,
+      "grid_ctas": 64,
+      "relative_spread": 0.08316429493126933
+     },
+     {
+      "achieved_bytes_per_s": 2912711111111.111,
+      "achieved_fraction_of_dram_read_capacity": 0.6303030474010942,
+      "bytes_per_cta": 1048576,
+      "grid_ctas": 64,
+      "relative_spread": 0.06944440104166666
+     },
+     {
+      "achieved_bytes_per_s": 3084047058823.5293,
+      "achieved_fraction_of_dram_read_capacity": 0.6673796972482174,
+      "bytes_per_cta": 1310720,
+      "grid_ctas": 64,
+      "relative_spread": 0.08588235294117647
+     },
+     {
+      "achieved_bytes_per_s": 3206654332101.9897,
+      "achieved_fraction_of_dram_read_capacity": 0.6939115897129915,
+      "bytes_per_cta": 1572864,
+      "grid_ctas": 64,
+      "relative_spread": 0.049949061864517655
+     },
+     {
+      "achieved_bytes_per_s": 3354676608471.0127,
+      "achieved_fraction_of_dram_read_capacity": 0.7259432222091684,
+      "bytes_per_cta": 1835008,
+      "grid_ctas": 64,
+      "relative_spread": 0.0530164278460024
+     },
+     {
+      "achieved_bytes_per_s": 3542486561285.6113,
+      "achieved_fraction_of_dram_read_capacity": 0.7665848035660437,
+      "bytes_per_cta": 2621440,
+      "grid_ctas": 64,
+      "relative_spread": 0.054729773115071226
+     },
+     {
+      "achieved_bytes_per_s": 3619940226192.826,
+      "achieved_fraction_of_dram_read_capacity": 0.7833455735707209,
+      "bytes_per_cta": 3145728,
+      "grid_ctas": 64,
+      "relative_spread": 0.0368239542006608
+     },
+     {
+      "achieved_bytes_per_s": 3681059062153.3643,
+      "achieved_fraction_of_dram_read_capacity": 0.7965715294207808,
+      "bytes_per_cta": 3670016,
+      "grid_ctas": 64,
+      "relative_spread": 0.020060101552780207
+     },
+     {
+      "achieved_bytes_per_s": 3718354712942.008,
+      "achieved_fraction_of_dram_read_capacity": 0.8046422104633376,
+      "bytes_per_cta": 4194304,
+      "grid_ctas": 64,
+      "relative_spread": 0.056737604076285635
+     },
+     {
+      "achieved_bytes_per_s": 3867857013135.9624,
+      "achieved_fraction_of_dram_read_capacity": 0.8369941162346506,
+      "bytes_per_cta": 5242880,
+      "grid_ctas": 64,
+      "relative_spread": 0.025083007599237213
+     },
+     {
+      "achieved_bytes_per_s": 3886013626138.952,
+      "achieved_fraction_of_dram_read_capacity": 0.8409231596823893,
+      "bytes_per_cta": 6291456,
+      "grid_ctas": 64,
+      "relative_spread": 0.013897429102623421
+     },
+     {
+      "achieved_bytes_per_s": 3940956811585.208,
+      "achieved_fraction_of_dram_read_capacity": 0.8528127209535336,
+      "bytes_per_cta": 7340032,
+      "grid_ctas": 64,
+      "relative_spread": 0.024429530406288008
+     },
+     {
+      "achieved_bytes_per_s": 3960626889735.986,
+      "achieved_fraction_of_dram_read_capacity": 0.8570692742909922,
+      "bytes_per_cta": 8388608,
+      "grid_ctas": 64,
+      "relative_spread": 0.015580743461380248
+     },
+     {
+      "achieved_bytes_per_s": 3996097632361.69,
+      "achieved_fraction_of_dram_read_capacity": 0.8647450499919448,
+      "bytes_per_cta": 10485760,
+      "grid_ctas": 64,
+      "relative_spread": 0.02191314587544934
+     },
+     {
+      "achieved_bytes_per_s": 4017532446793.209,
+      "achieved_fraction_of_dram_read_capacity": 0.869383487633469,
+      "bytes_per_cta": 12582912,
+      "grid_ctas": 64,
+      "relative_spread": 0.0116539448139982
+     },
+     {
+      "achieved_bytes_per_s": 4055826530389.4404,
+      "achieved_fraction_of_dram_read_capacity": 0.8776702269177262,
+      "bytes_per_cta": 14680064,
+      "grid_ctas": 64,
+      "relative_spread": 0.012847078436654441
+     },
+     {
+      "achieved_bytes_per_s": 4050999665300.9346,
+      "achieved_fraction_of_dram_read_capacity": 0.8766257059684727,
+      "bytes_per_cta": 16777216,
+      "grid_ctas": 64,
+      "relative_spread": 0.010262087469556496
+     },
+     {
+      "achieved_bytes_per_s": 3183935222672.0645,
+      "achieved_fraction_of_dram_read_capacity": 0.6889952340011961,
+      "bytes_per_cta": 786432,
+      "grid_ctas": 96,
+      "relative_spread": 0.08771925607287448
+     },
+     {
+      "achieved_bytes_per_s": 3460646864686.4683,
+      "achieved_fraction_of_dram_read_capacity": 0.7488749078032803,
+      "bytes_per_cta": 1048576,
+      "grid_ctas": 96,
+      "relative_spread": 0.0847084708470847
+     },
+     {
+      "achieved_bytes_per_s": 3568203266787.6587,
+      "achieved_fraction_of_dram_read_capacity": 0.7721498312082371,
+      "bytes_per_cta": 1310720,
+      "grid_ctas": 96,
+      "relative_spread": 0.07078042763157885
+     },
+     {
+      "achieved_bytes_per_s": 3736019094814.407,
+      "achieved_fraction_of_dram_read_capacity": 0.8084647363850322,
+      "bytes_per_cta": 1572864,
+      "grid_ctas": 96,
+      "relative_spread": 0.058590658615168704
+     },
+     {
+      "achieved_bytes_per_s": 3912597014925.373,
+      "achieved_fraction_of_dram_read_capacity": 0.8466757353149028,
+      "bytes_per_cta": 1835008,
+      "grid_ctas": 96,
+      "relative_spread": 0.06183373312011357
+     },
+     {
+      "achieved_bytes_per_s": 3927251012937.9487,
+      "achieved_fraction_of_dram_read_capacity": 0.84984682206247,
+      "bytes_per_cta": 2097152,
+      "grid_ctas": 96,
+      "relative_spread": 0.03870154569876609
+     },
+     {
+      "achieved_bytes_per_s": 4024728825881.6655,
+      "achieved_fraction_of_dram_read_capacity": 0.8709407651995155,
+      "bytes_per_cta": 2621440,
+      "grid_ctas": 96,
+      "relative_spread": 0.045547579413184214
+     },
+     {
+      "achieved_bytes_per_s": 4112062745098.039,
+      "achieved_fraction_of_dram_read_capacity": 0.8898395963309567,
+      "bytes_per_cta": 3145728,
+      "grid_ctas": 96,
+      "relative_spread": 0.027450980392156862
+     },
+     {
+      "achieved_bytes_per_s": 4223263420040.674,
+      "achieved_fraction_of_dram_read_capacity": 0.9139031308236252,
+      "bytes_per_cta": 3670016,
+      "grid_ctas": 96,
+      "relative_spread": 0.031837336214102896
+     },
+     {
+      "achieved_bytes_per_s": 4242384356035.064,
+      "achieved_fraction_of_dram_read_capacity": 0.9180408512382763,
+      "bytes_per_cta": 4194304,
+      "grid_ctas": 96,
+      "relative_spread": 0.029332423718813328
+     },
+     {
+      "achieved_bytes_per_s": 4292751128315.6304,
+      "achieved_fraction_of_dram_read_capacity": 0.9289400886995869,
+      "bytes_per_cta": 5242880,
+      "grid_ctas": 96,
+      "relative_spread": 0.021561178199723516
+     },
+     {
+      "achieved_bytes_per_s": 4341929793906.564,
+      "achieved_fraction_of_dram_read_capacity": 0.939582222988442,
+      "bytes_per_cta": 6291456,
+      "grid_ctas": 96,
+      "relative_spread": 0.01587297342447267
+     },
+     {
+      "achieved_bytes_per_s": 4389971291866.029,
+      "achieved_fraction_of_dram_read_capacity": 0.9499782771834675,
+      "bytes_per_cta": 7340032,
+      "grid_ctas": 96,
+      "relative_spread": 0.019936166766347543
+     },
+     {
+      "achieved_bytes_per_s": 4388112197294.852,
+      "achieved_fraction_of_dram_read_capacity": 0.9495759739927565,
+      "bytes_per_cta": 8388608,
+      "grid_ctas": 96,
+      "relative_spread": 0.009764597651164175
+     },
+     {
+      "achieved_bytes_per_s": 4454443362445.556,
+      "achieved_fraction_of_dram_read_capacity": 0.9639298642129935,
+      "bytes_per_cta": 10485760,
+      "grid_ctas": 96,
+      "relative_spread": 0.017558769103514563
+     },
+     {
+      "achieved_bytes_per_s": 4462553069909.486,
+      "achieved_fraction_of_dram_read_capacity": 0.9656847836447724,
+      "bytes_per_cta": 12582912,
+      "grid_ctas": 96,
+      "relative_spread": 0.010284955486962231
+     },
+     {
+      "achieved_bytes_per_s": 4492980365686.799,
+      "achieved_fraction_of_dram_read_capacity": 0.9722691706715031,
+      "bytes_per_cta": 14680064,
+      "grid_ctas": 96,
+      "relative_spread": 0.005917159970824703
+     },
+     {
+      "achieved_bytes_per_s": 4499521557358.309,
+      "achieved_fraction_of_dram_read_capacity": 0.9736846673984045,
+      "bytes_per_cta": 16777216,
+      "grid_ctas": 96,
+      "relative_spread": 0.013499016665639574
+     },
+     {
+      "achieved_bytes_per_s": 3120762090521.5527,
+      "achieved_fraction_of_dram_read_capacity": 0.6753247338419304,
+      "bytes_per_cta": 524288,
+      "grid_ctas": 100,
+      "relative_spread": 0.07619054024943682
+     },
+     {
+      "achieved_bytes_per_s": 3289959976989.624,
+      "achieved_fraction_of_dram_read_capacity": 0.711938712841711,
+      "bytes_per_cta": 786432,
+      "grid_ctas": 100,
+      "relative_spread": 0.05622486011650184
+     },
+     {
+      "achieved_bytes_per_s": 3660410979099.3364,
+      "achieved_fraction_of_dram_read_capacity": 0.7921033383865591,
+      "bytes_per_cta": 1310720,
+      "grid_ctas": 100,
+      "relative_spread": 0.041108131112931795
+     },
+     {
+      "achieved_bytes_per_s": 3752061158207.5664,
+      "achieved_fraction_of_dram_read_capacity": 0.8119361968414908,
+      "bytes_per_cta": 1572864,
+      "grid_ctas": 100,
+      "relative_spread": 0.04274804491288275
+     },
+     {
+      "achieved_bytes_per_s": 3919617308604.266,
+      "achieved_fraction_of_dram_read_capacity": 0.8481949084600106,
+      "bytes_per_cta": 1835008,
+      "grid_ctas": 100,
+      "relative_spread": 0.04032815790174646
+     },
+     {
+      "achieved_bytes_per_s": 3936096096096.0957,
+      "achieved_fraction_of_dram_read_capacity": 0.8517608748663436,
+      "bytes_per_cta": 2097152,
+      "grid_ctas": 100,
+      "relative_spread": 0.03663663663663664
+     },
+     {
+      "achieved_bytes_per_s": 4104208288320.131,
+      "achieved_fraction_of_dram_read_capacity": 0.8881399124783732,
+      "bytes_per_cta": 2621440,
+      "grid_ctas": 100,
+      "relative_spread": 0.041082178698579136
+     },
+     {
+      "achieved_bytes_per_s": 4168956687752.3765,
+      "achieved_fraction_of_dram_read_capacity": 0.9021512963471015,
+      "bytes_per_cta": 3145728,
+      "grid_ctas": 100,
+      "relative_spread": 0.032230743317552664
+     },
+     {
+      "achieved_bytes_per_s": 4241419971289.5254,
+      "achieved_fraction_of_dram_read_capacity": 0.9178321609079303,
+      "bytes_per_cta": 3670016,
+      "grid_ctas": 100,
+      "relative_spread": 0.056582838274910834
+     },
+     {
+      "achieved_bytes_per_s": 4245934564301.9106,
+      "achieved_fraction_of_dram_read_capacity": 0.9188091069986796,
+      "bytes_per_cta": 4194304,
+      "grid_ctas": 100,
+      "relative_spread": 0.023323645529640398
+     },
+     {
+      "achieved_bytes_per_s": 4337834403555.547,
+      "achieved_fraction_of_dram_read_capacity": 0.9386959912544756,
+      "bytes_per_cta": 5242880,
+      "grid_ctas": 100,
+      "relative_spread": 0.019062765391274942
+     },
+     {
+      "achieved_bytes_per_s": 4374899653535.982,
+      "achieved_fraction_of_dram_read_capacity": 0.9467168141662403,
+      "bytes_per_cta": 6291456,
+      "grid_ctas": 100,
+      "relative_spread": 0.018469152416527246
+     },
+     {
+      "achieved_bytes_per_s": 4411076923076.923,
+      "achieved_fraction_of_dram_read_capacity": 0.9545454804391572,
+      "bytes_per_cta": 7340032,
+      "grid_ctas": 100,
+      "relative_spread": 0.009999987980769185
+     },
+     {
+      "achieved_bytes_per_s": 4415428807123.615,
+      "achieved_fraction_of_dram_read_capacity": 0.9554872167363487,
+      "bytes_per_cta": 8388608,
+      "grid_ctas": 100,
+      "relative_spread": 0.026949686087766007
+     },
+     {
+      "achieved_bytes_per_s": 4485080621254.943,
+      "achieved_fraction_of_dram_read_capacity": 0.9705596866893484,
+      "bytes_per_cta": 10485760,
+      "grid_ctas": 100,
+      "relative_spread": 0.01355051458196348
+     },
+     {
+      "achieved_bytes_per_s": 4489792141936.742,
+      "achieved_fraction_of_dram_read_capacity": 0.9715792474114203,
+      "bytes_per_cta": 12582912,
+      "grid_ctas": 100,
+      "relative_spread": 0.00844942828932027
+     },
+     {
+      "achieved_bytes_per_s": 4529094650699.139,
+      "achieved_fraction_of_dram_read_capacity": 0.9800842072575743,
+      "bytes_per_cta": 14680064,
+      "grid_ctas": 100,
+      "relative_spread": 0.009181560931597601
+     },
+     {
+      "achieved_bytes_per_s": 4522063026407.6045,
+      "achieved_fraction_of_dram_read_capacity": 0.9785625821975996,
+      "bytes_per_cta": 16777216,
+      "grid_ctas": 100,
+      "relative_spread": 0.009228881633118446
+     },
+     {
+      "achieved_bytes_per_s": 3954758620689.655,
+      "achieved_fraction_of_dram_read_capacity": 0.855799396255796,
+      "bytes_per_cta": 393216,
+      "grid_ctas": 112,
+      "relative_spread": 0.08333333333333333
+     },
+     {
+      "achieved_bytes_per_s": 3043131011608.6235,
+      "achieved_fraction_of_dram_read_capacity": 0.658525571911591,
+      "bytes_per_cta": 524288,
+      "grid_ctas": 112,
+      "relative_spread": 0.06965179311774462
+     },
+     {
+      "achieved_bytes_per_s": 3415027162878.909,
+      "achieved_fraction_of_dram_read_capacity": 0.7390029239456485,
+      "bytes_per_cta": 786432,
+      "grid_ctas": 112,
+      "relative_spread": 0.09429280031433002
+     },
+     {
+      "achieved_bytes_per_s": 3640888888888.888,
+      "achieved_fraction_of_dram_read_capacity": 0.7878788092513678,
+      "bytes_per_cta": 1048576,
+      "grid_ctas": 112,
+      "relative_spread": 0.07738095238095227
+     },
+     {
+      "achieved_bytes_per_s": 3791338745058.4004,
+      "achieved_fraction_of_dram_read_capacity": 0.8204357636513272,
+      "bytes_per_cta": 1310720,
+      "grid_ctas": 112,
+      "relative_spread": 0.061157126519702336
+     },
+     {
+      "achieved_bytes_per_s": 3904272253894.6753,
+      "achieved_fraction_of_dram_read_capacity": 0.8448742788551398,
+      "bytes_per_cta": 1572864,
+      "grid_ctas": 112,
+      "relative_spread": 0.04184394854069271
+     },
+     {
+      "achieved_bytes_per_s": 3969424056887.825,
+      "achieved_fraction_of_dram_read_capacity": 0.8589729581967354,
+      "bytes_per_cta": 1835008,
+      "grid_ctas": 112,
+      "relative_spread": 0.05067979470565108
+     },
+     {
+      "achieved_bytes_per_s": 4030769906644.7007,
+      "achieved_fraction_of_dram_read_capacity": 0.8722480392370991,
+      "bytes_per_cta": 2097152,
+      "grid_ctas": 112,
+      "relative_spread": 0.0395386978308621
+     },
+     {
+      "achieved_bytes_per_s": 4197181827700.032,
+      "achieved_fraction_of_dram_read_capacity": 0.9082591426262827,
+      "bytes_per_cta": 2621440,
+      "grid_ctas": 112,
+      "relative_spread": 0.04025615906586459
+     },
+     {
+      "achieved_bytes_per_s": 4242793114677.181,
+      "achieved_fraction_of_dram_read_capacity": 0.9181293055366772,
+      "bytes_per_cta": 3145728,
+      "grid_ctas": 112,
+      "relative_spread": 0.036223507179955705
+     },
+     {
+      "achieved_bytes_per_s": 4304643566876.7876,
+      "achieved_fraction_of_dram_read_capacity": 0.9315135812225952,
+      "bytes_per_cta": 3670016,
+      "grid_ctas": 112,
+      "relative_spread": 0.027144752025744054
+     },
+     {
+      "achieved_bytes_per_s": 4307530397936.9204,
+      "achieved_fraction_of_dram_read_capacity": 0.9321382838948213,
+      "bytes_per_cta": 4194304,
+      "grid_ctas": 112,
+      "relative_spread": 0.015551624425479879
+     },
+     {
+      "achieved_bytes_per_s": 4419576174427.626,
+      "achieved_fraction_of_dram_read_capacity": 0.9563846961466609,
+      "bytes_per_cta": 5242880,
+      "grid_ctas": 112,
+      "relative_spread": 0.018304461980739026
+     },
+     {
+      "achieved_bytes_per_s": 4453002083765.102,
+      "achieved_fraction_of_dram_read_capacity": 0.9636179752855338,
+      "bytes_per_cta": 6291456,
+      "grid_ctas": 112,
+      "relative_spread": 0.017189066696503157
+     },
+     {
+      "achieved_bytes_per_s": 4472512559151.465,
+      "achieved_fraction_of_dram_read_capacity": 0.967839991003247,
+      "bytes_per_cta": 7340032,
+      "grid_ctas": 112,
+      "relative_spread": 0.020194975301374082
+     },
+     {
+      "achieved_bytes_per_s": 4456607249100.774,
+      "achieved_fraction_of_dram_read_capacity": 0.9643981236115354,
+      "bytes_per_cta": 8388608,
+      "grid_ctas": 112,
+      "relative_spread": 0.012295067970079338
+     },
+     {
+      "achieved_bytes_per_s": 4529206466740.712,
+      "achieved_fraction_of_dram_read_capacity": 0.9801084039557924,
+      "bytes_per_cta": 10485760,
+      "grid_ctas": 112,
+      "relative_spread": 0.016043506263112284
+     },
+     {
+      "achieved_bytes_per_s": 4540225847738.297,
+      "achieved_fraction_of_dram_read_capacity": 0.982492969111175,
+      "bytes_per_cta": 12582912,
+      "grid_ctas": 112,
+      "relative_spread": 0.006597986277764619
+     },
+     {
+      "achieved_bytes_per_s": 4561454507489.669,
+      "achieved_fraction_of_dram_read_capacity": 0.987086795420447,
+      "bytes_per_cta": 14680064,
+      "grid_ctas": 112,
+      "relative_spread": 0.012784104674315547
+     },
+     {
+      "achieved_bytes_per_s": 4576079833931.381,
+      "achieved_fraction_of_dram_read_capacity": 0.9902516777152552,
+      "bytes_per_cta": 16777216,
+      "grid_ctas": 112,
+      "relative_spread": 0.009195794760139224
+     },
+     {
+      "achieved_bytes_per_s": 3167903472805.1113,
+      "achieved_fraction_of_dram_read_capacity": 0.6855260053647668,
+      "bytes_per_cta": 524288,
+      "grid_ctas": 128,
+      "relative_spread": 0.048338370861894395
+     },
+     {
+      "achieved_bytes_per_s": 3728270429348.357,
+      "achieved_fraction_of_dram_read_capacity": 0.8067879454949531,
+      "bytes_per_cta": 1048576,
+      "grid_ctas": 128,
+      "relative_spread": 0.048000058222225264
+     },
+     {
+      "achieved_bytes_per_s": 3846573646217.5884,
+      "achieved_fraction_of_dram_read_capacity": 0.8323884514378801,
+      "bytes_per_cta": 1310720,
+      "grid_ctas": 128,
+      "relative_spread": 0.056493051712833635
+     },
+     {
+      "achieved_bytes_per_s": 3929704011744.691,
+      "achieved_fraction_of_dram_read_capacity": 0.8503776445725578,
+      "bytes_per_cta": 1572864,
+      "grid_ctas": 128,
+      "relative_spread": 0.04934408278700972
+     },
+     {
+      "achieved_bytes_per_s": 4050790426696.6895,
+      "achieved_fraction_of_dram_read_capacity": 0.8765804272831315,
+      "bytes_per_cta": 1835008,
+      "grid_ctas": 128,
+      "relative_spread": 0.027593837182458454
+     },
+     {
+      "achieved_bytes_per_s": 4082047564414.612,
+      "achieved_fraction_of_dram_read_capacity": 0.8833443899299889,
+      "bytes_per_cta": 2097152,
+      "grid_ctas": 128,
+      "relative_spread": 0.03454980126065086
+     },
+     {
+      "achieved_bytes_per_s": 4177593573486.1353,
+      "achieved_fraction_of_dram_read_capacity": 0.904020295774225,
+      "bytes_per_cta": 2621440,
+      "grid_ctas": 128,
+      "relative_spread": 0.02071719346716629
+     },
+     {
+      "achieved_bytes_per_s": 4240954499494.4385,
+      "achieved_fraction_of_dram_read_capacity": 0.9177314340319269,
+      "bytes_per_cta": 3145728,
+      "grid_ctas": 128,
+      "relative_spread": 0.01954835481968314
+     },
+     {
+      "achieved_bytes_per_s": 4302480774723.7896,
+      "achieved_fraction_of_dram_read_capacity": 0.9310455586714642,
+      "bytes_per_cta": 3670016,
+      "grid_ctas": 128,
+      "relative_spread": 0.007033979530901331
+     },
+     {
+      "achieved_bytes_per_s": 4304057327345.519,
+      "achieved_fraction_of_dram_read_capacity": 0.9313867205251316,
+      "bytes_per_cta": 4194304,
+      "grid_ctas": 128,
+      "relative_spread": 0.023858396169240674
+     },
+     {
+      "achieved_bytes_per_s": 4380931775791.1753,
+      "achieved_fraction_of_dram_read_capacity": 0.948022149606216,
+      "bytes_per_cta": 5242880,
+      "grid_ctas": 128,
+      "relative_spread": 0.013160695891751492
+     },
+     {
+      "achieved_bytes_per_s": 4403468790482.66,
+      "achieved_fraction_of_dram_read_capacity": 0.9528991004940599,
+      "bytes_per_cta": 6291456,
+      "grid_ctas": 128,
+      "relative_spread": 0.013648315910150385
+     },
+     {
+      "achieved_bytes_per_s": 4427707455642.566,
+      "achieved_fraction_of_dram_read_capacity": 0.9581442840815925,
+      "bytes_per_cta": 7340032,
+      "grid_ctas": 128,
+      "relative_spread": 0.014025033997629667
+     },
+     {
+      "achieved_bytes_per_s": 4434311014366.476,
+      "achieved_fraction_of_dram_read_capacity": 0.9595732768751085,
+      "bytes_per_cta": 8388608,
+      "grid_ctas": 128,
+      "relative_spread": 0.008986392246161046
+     },
+     {
+      "achieved_bytes_per_s": 4471539579703.679,
+      "achieved_fraction_of_dram_read_capacity": 0.9676294408018697,
+      "bytes_per_cta": 10485760,
+      "grid_ctas": 128,
+      "relative_spread": 0.00852875158834873
+     },
+     {
+      "achieved_bytes_per_s": 4494298306632.61,
+      "achieved_fraction_of_dram_read_capacity": 0.9725543696365742,
+      "bytes_per_cta": 12582912,
+      "grid_ctas": 128,
+      "relative_spread": 0.0074113283923175404
+     },
+     {
+      "achieved_bytes_per_s": 4507926915399.969,
+      "achieved_fraction_of_dram_read_capacity": 0.9755035648400169,
+      "bytes_per_cta": 14680064,
+      "grid_ctas": 128,
+      "relative_spread": 0.03646550408797803
+     },
+     {
+      "achieved_bytes_per_s": 4515770472230.993,
+      "achieved_fraction_of_dram_read_capacity": 0.977200889972674,
+      "bytes_per_cta": 16777216,
+      "grid_ctas": 128,
+      "relative_spread": 0.006729009755196223
+     },
+     {
+      "achieved_bytes_per_s": 3242410794602.6987,
+      "achieved_fraction_of_dram_read_capacity": 0.7016491944457459,
+      "bytes_per_cta": 524288,
+      "grid_ctas": 132,
+      "relative_spread": 0.03898055659670166
+     },
+     {
+      "achieved_bytes_per_s": 3526121619357.2817,
+      "achieved_fraction_of_dram_read_capacity": 0.7630434730411524,
+      "bytes_per_cta": 786432,
+      "grid_ctas": 132,
+      "relative_spread": 0.05434785820829287
+     },
+     {
+      "achieved_bytes_per_s": 3861943029551.0283,
+      "achieved_fraction_of_dram_read_capacity": 0.8357143456931628,
+      "bytes_per_cta": 1310720,
+      "grid_ctas": 132,
+      "relative_spread": 0.05714285969387767
+     },
+     {
+      "achieved_bytes_per_s": 4007451513279.8022,
+      "achieved_fraction_of_dram_read_capacity": 0.8672020000530806,
+      "bytes_per_cta": 1572864,
+      "grid_ctas": 132,
+      "relative_spread": 0.0420011967263743
+     },
+     {
+      "achieved_bytes_per_s": 4104885102102.852,
+      "achieved_fraction_of_dram_read_capacity": 0.8882863732063682,
+      "bytes_per_cta": 1835008,
+      "grid_ctas": 132,
+      "relative_spread": 0.03687637332016637
+     },
+     {
+      "achieved_bytes_per_s": 4097940312648.0337,
+      "achieved_fraction_of_dram_read_capacity": 0.8867835389773804,
+      "bytes_per_cta": 2097152,
+      "grid_ctas": 132,
+      "relative_spread": 0.03126481821411659
+     },
+     {
+      "achieved_bytes_per_s": 4210841121495.3267,
+      "achieved_fraction_of_dram_read_capacity": 0.9112149779893155,
+      "bytes_per_cta": 2621440,
+      "grid_ctas": 132,
+      "relative_spread": 0.028037419684579578
+     },
+     {
+      "achieved_bytes_per_s": 4235028634239.788,
+      "achieved_fraction_of_dram_read_capacity": 0.916449092328266,
+      "bytes_per_cta": 3145728,
+      "grid_ctas": 132,
+      "relative_spread": 0.016318506928881663
+     },
+     {
+      "achieved_bytes_per_s": 4311824589787.6724,
+      "achieved_fraction_of_dram_read_capacity": 0.9330675357520786,
+      "bytes_per_cta": 3670016,
+      "grid_ctas": 132,
+      "relative_spread": 0.011677540334640555
+     },
+     {
+      "achieved_bytes_per_s": 4321054708983.3374,
+      "achieved_fraction_of_dram_read_capacity": 0.9350649093449179,
+      "bytes_per_cta": 4194304,
+      "grid_ctas": 132,
+      "relative_spread": 0.01623383558912315
+     },
+     {
+      "achieved_bytes_per_s": 4378797216572.251,
+      "achieved_fraction_of_dram_read_capacity": 0.9475602365879926,
+      "bytes_per_cta": 5242880,
+      "grid_ctas": 132,
+      "relative_spread": 0.013160609102029729
+     },
+     {
+      "achieved_bytes_per_s": 4400178880546.095,
+      "achieved_fraction_of_dram_read_capacity": 0.9521871726098348,
+      "bytes_per_cta": 6291456,
+      "grid_ctas": 132,
+      "relative_spread": 0.009833915793291232
+     },
+     {
+      "achieved_bytes_per_s": 4446054523539.498,
+      "achieved_fraction_of_dram_read_capacity": 0.962114541469013,
+      "bytes_per_cta": 7340032,
+      "grid_ctas": 132,
+      "relative_spread": 0.004845814866790224
+     },
+     {
+      "achieved_bytes_per_s": 4447687350003.767,
+      "achieved_fraction_of_dram_read_capacity": 0.9624678808346574,
+      "bytes_per_cta": 8388608,
+      "grid_ctas": 132,
+      "relative_spread": 0.015038588347060877
+     },
+     {
+      "achieved_bytes_per_s": 4481790633152.996,
+      "achieved_fraction_of_dram_read_capacity": 0.9698477418903396,
+      "bytes_per_cta": 10485760,
+      "grid_ctas": 132,
+      "relative_spread": 0.005595272044194679
+     },
+     {
+      "achieved_bytes_per_s": 4486128917841.437,
+      "achieved_fraction_of_dram_read_capacity": 0.9707865353220626,
+      "bytes_per_cta": 12582912,
+      "grid_ctas": 132,
+      "relative_spread": 0.013915262959848141
+     },
+     {
+      "achieved_bytes_per_s": 4507276940098.91,
+      "achieved_fraction_of_dram_read_capacity": 0.975362911889084,
+      "bytes_per_cta": 14680064,
+      "grid_ctas": 132,
+      "relative_spread": 0.005135827739183732
+     },
+     {
+      "achieved_bytes_per_s": 4527411619734.229,
+      "achieved_fraction_of_dram_read_capacity": 0.9797200037696258,
+      "bytes_per_cta": 16777216,
+      "grid_ctas": 132,
+      "relative_spread": 0.005953128918324445
+     }
+    ],
+    "provenance": {
+     "binary_sha256": "56d9958d8fe796703ae0ce62e88f1a6242d97488578aba8b10f29a33dadc06d2",
+     "production_or_evaluation_duration_consumed": false,
+     "report_sha256": "d142f0d118f4336d69801f123730eb831dc11ae93212fb74d8ba1a8a826e4dec",
+     "snapshot_sha256": "787575e583ad95fdce105ed3a67b40f1f02e66ad58d3df8186f590a867431843",
+     "source_commit": "cf04dabfa",
+     "source_sha256": "787575e583ad95fdce105ed3a67b40f1f02e66ad58d3df8186f590a867431843"
+    }
+   }
+  }
+ },
+ "forbidden_use": "A production operator duration, a per-shape correction, a steady-state bandwidth ceiling, interpolation below the published points, an explicit TMA or cp.async.bulk transport, or any depth, grid or per-CTA length outside the measured domain.",
+ "hardware_id": "nvidia_h200",
+ "mechanism": "dram_finite_read_stream_ramp",
+ "production_or_evaluation_duration_consumed": false,
+ "provenance": {
+  "captures": [
+   {
+    "clock_gate": {
+     "accepted": [
+      {
+       "all_sm_clock_mhz_min": 345,
+       "attempt": 0,
+       "busy_samples": 4,
+       "busy_sm_clock_mhz_max": 1980,
+       "busy_sm_clock_mhz_median": 1980.0,
+       "busy_sm_clock_mhz_min": 1980,
+       "clock_log": "ramp_grid32.attempt0.clock.csv",
+       "grid": 32,
+       "samples": 17
+      },
+      {
+       "all_sm_clock_mhz_min": 555,
+       "attempt": 0,
+       "busy_samples": 6,
+       "busy_sm_clock_mhz_max": 1980,
+       "busy_sm_clock_mhz_median": 1980.0,
+       "busy_sm_clock_mhz_min": 1980,
+       "clock_log": "ramp_grid48.attempt0.clock.csv",
+       "grid": 48,
+       "samples": 18
+      },
+      {
+       "all_sm_clock_mhz_min": 570,
+       "attempt": 0,
+       "busy_samples": 4,
+       "busy_sm_clock_mhz_max": 1980,
+       "busy_sm_clock_mhz_median": 1980.0,
+       "busy_sm_clock_mhz_min": 1980,
+       "clock_log": "ramp_grid56.attempt0.clock.csv",
+       "grid": 56,
+       "samples": 15
+      },
+      {
+       "all_sm_clock_mhz_min": 555,
+       "attempt": 0,
+       "busy_samples": 7,
+       "busy_sm_clock_mhz_max": 1980,
+       "busy_sm_clock_mhz_median": 1980,
+       "busy_sm_clock_mhz_min": 1980,
+       "clock_log": "ramp_grid64.attempt0.clock.csv",
+       "grid": 64,
+       "samples": 16
+      },
+      {
+       "all_sm_clock_mhz_min": 585,
+       "attempt": 0,
+       "busy_samples": 3,
+       "busy_sm_clock_mhz_max": 1980,
+       "busy_sm_clock_mhz_median": 1980,
+       "busy_sm_clock_mhz_min": 1980,
+       "clock_log": "ramp_grid96.attempt0.clock.csv",
+       "grid": 96,
+       "samples": 16
+      },
+      {
+       "all_sm_clock_mhz_min": 660,
+       "attempt": 0,
+       "busy_samples": 5,
+       "busy_sm_clock_mhz_max": 1980,
+       "busy_sm_clock_mhz_median": 1980,
+       "busy_sm_clock_mhz_min": 1980,
+       "clock_log": "ramp_grid100.attempt0.clock.csv",
+       "grid": 100,
+       "samples": 17
+      },
+      {
+       "all_sm_clock_mhz_min": 1980,
+       "attempt": 0,
+       "busy_samples": 6,
+       "busy_sm_clock_mhz_max": 1980,
+       "busy_sm_clock_mhz_median": 1980.0,
+       "busy_sm_clock_mhz_min": 1980,
+       "clock_log": "ramp_grid112.attempt0.clock.csv",
+       "grid": 112,
+       "samples": 19
+      },
+      {
+       "all_sm_clock_mhz_min": 1980,
+       "attempt": 0,
+       "busy_samples": 4,
+       "busy_sm_clock_mhz_max": 1980,
+       "busy_sm_clock_mhz_median": 1980.0,
+       "busy_sm_clock_mhz_min": 1980,
+       "clock_log": "ramp_grid128.attempt0.clock.csv",
+       "grid": 128,
+       "samples": 19
+      },
+      {
+       "all_sm_clock_mhz_min": 1980,
+       "attempt": 0,
+       "busy_samples": 4,
+       "busy_sm_clock_mhz_max": 1980,
+       "busy_sm_clock_mhz_median": 1980.0,
+       "busy_sm_clock_mhz_min": 1980,
+       "clock_log": "ramp_grid132.attempt0.clock.csv",
+       "grid": 132,
+       "samples": 17
+      }
+     ],
+     "rejected": []
+    },
+    "device_state": {
+     "after": {
+      "gpu_utilization_pct": 0,
+      "index": 0,
+      "memory_clock_mhz": 3201,
+      "memory_used_mib": 4,
+      "name": "NVIDIA H200",
+      "pci_bus_id": "00000000:B7:00.0",
+      "sm_clock_mhz": 1980,
+      "uuid": "GPU-44bc8c06-e9a5-1775-3bc2-87b86e8cb541"
+     },
+     "before": {
+      "gpu_utilization_pct": 0,
+      "index": 0,
+      "memory_clock_mhz": 3201,
+      "memory_used_mib": 4,
+      "name": "NVIDIA H200",
+      "pci_bus_id": "00000000:B7:00.0",
+      "sm_clock_mhz": 345,
+      "uuid": "GPU-44bc8c06-e9a5-1775-3bc2-87b86e8cb541"
+     }
+    },
+    "excluded_unstable_cells": [
+     {
+      "grid_ctas": 32,
+      "kib_per_cta": 256,
+      "relative_spread": 0.32441471571906355
+     },
+     {
+      "grid_ctas": 32,
+      "kib_per_cta": 384,
+      "relative_spread": 0.10638297872340426
+     },
+     {
+      "grid_ctas": 32,
+      "kib_per_cta": 512,
+      "relative_spread": 0.2680965147453083
+     },
+     {
+      "grid_ctas": 32,
+      "kib_per_cta": 768,
+      "relative_spread": 0.5896328293736501
+     },
+     {
+      "grid_ctas": 32,
+      "kib_per_cta": 1024,
+      "relative_spread": 0.7853310040250447
+     },
+     {
+      "grid_ctas": 32,
+      "kib_per_cta": 1536,
+      "relative_spread": 0.14207048458149768
+     },
+     {
+      "grid_ctas": 32,
+      "kib_per_cta": 1792,
+      "relative_spread": 0.2385650504484306
+     },
+     {
+      "grid_ctas": 32,
+      "kib_per_cta": 2560,
+      "relative_spread": 0.16333325000000012
+     },
+     {
+      "grid_ctas": 32,
+      "kib_per_cta": 3072,
+      "relative_spread": 0.3000000249999994
+     },
+     {
+      "grid_ctas": 32,
+      "kib_per_cta": 3584,
+      "relative_spread": 0.1395007669404792
+     },
+     {
+      "grid_ctas": 32,
+      "kib_per_cta": 6144,
+      "relative_spread": 0.1011613596424205
+     },
+     {
+      "grid_ctas": 48,
+      "kib_per_cta": 256,
+      "relative_spread": 0.7389033126631853
+     },
+     {
+      "grid_ctas": 48,
+      "kib_per_cta": 384,
+      "relative_spread": 0.15079365079365079
+     },
+     {
+      "grid_ctas": 48,
+      "kib_per_cta": 512,
+      "relative_spread": 1.7004715507075472
+     },
+     {
+      "grid_ctas": 48,
+      "kib_per_cta": 768,
+      "relative_spread": 0.16699807405566602
+     },
+     {
+      "grid_ctas": 48,
+      "kib_per_cta": 1280,
+      "relative_spread": 0.1670258564444418
+     },
+     {
+      "grid_ctas": 48,
+      "kib_per_cta": 1536,
+      "relative_spread": 0.26208183486054165
+     },
+     {
+      "grid_ctas": 48,
+      "kib_per_cta": 2048,
+      "relative_spread": 0.2834705131137568
+     },
+     {
+      "grid_ctas": 48,
+      "kib_per_cta": 3072,
+      "relative_spread": 0.33227681478269955
+     },
+     {
+      "grid_ctas": 48,
+      "kib_per_cta": 4096,
+      "relative_spread": 0.17618070493508892
+     },
+     {
+      "grid_ctas": 56,
+      "kib_per_cta": 256,
+      "relative_spread": 0.2564102564102564
+     },
+     {
+      "grid_ctas": 56,
+      "kib_per_cta": 384,
+      "relative_spread": 0.5672513706140351
+     },
+     {
+      "grid_ctas": 56,
+      "kib_per_cta": 512,
+      "relative_spread": 0.1802030456852792
+     },
+     {
+      "grid_ctas": 56,
+      "kib_per_cta": 3072,
+      "relative_spread": 0.10031346165893636
+     },
+     {
+      "grid_ctas": 56,
+      "kib_per_cta": 5120,
+      "relative_spread": 0.1244239798667716
+     },
+     {
+      "grid_ctas": 64,
+      "kib_per_cta": 256,
+      "relative_spread": 0.32926829268292684
+     },
+     {
+      "grid_ctas": 64,
+      "kib_per_cta": 384,
+      "relative_spread": 0.1466275659824047
+     },
+     {
+      "grid_ctas": 64,
+      "kib_per_cta": 512,
+      "relative_spread": 0.15949367088607594
+     },
+     {
+      "grid_ctas": 96,
+      "kib_per_cta": 256,
+      "relative_spread": 0.5438066465256798
+     },
+     {
+      "grid_ctas": 96,
+      "kib_per_cta": 384,
+      "relative_spread": 0.46556473829201084
+     },
+     {
+      "grid_ctas": 96,
+      "kib_per_cta": 512,
+      "relative_spread": 0.12000005499999658
+     },
+     {
+      "grid_ctas": 96,
+      "kib_per_cta": 1792,
+      "relative_spread": 0.11812075846808898
+     },
+     {
+      "grid_ctas": 96,
+      "kib_per_cta": 2560,
+      "relative_spread": 0.19674555606676655
+     },
+     {
+      "grid_ctas": 100,
+      "kib_per_cta": 256,
+      "relative_spread": 1.8823529411764706
+     },
+     {
+      "grid_ctas": 100,
+      "kib_per_cta": 384,
+      "relative_spread": 0.17962466487935658
+     },
+     {
+      "grid_ctas": 100,
+      "kib_per_cta": 512,
+      "relative_spread": 0.16202090592334495
+     },
+     {
+      "grid_ctas": 100,
+      "kib_per_cta": 768,
+      "relative_spread": 0.5910224438902741
+     },
+     {
+      "grid_ctas": 100,
+      "kib_per_cta": 2048,
+      "relative_spread": 0.1948658656651108
+     },
+     {
+      "grid_ctas": 112,
+      "kib_per_cta": 256,
+      "relative_spread": 0.4750000868055554
+     },
+     {
+      "grid_ctas": 112,
+      "kib_per_cta": 384,
+      "relative_spread": 0.18944844124700239
+     },
+     {
+      "grid_ctas": 112,
+      "kib_per_cta": 1280,
+      "relative_spread": 0.10921767964670404
+     },
+     {
+      "grid_ctas": 112,
+      "kib_per_cta": 1792,
+      "relative_spread": 0.12261901041666666
+     },
+     {
+      "grid_ctas": 128,
+      "kib_per_cta": 256,
+      "relative_spread": 0.9765457755863539
+     },
+     {
+      "grid_ctas": 128,
+      "kib_per_cta": 768,
+      "relative_spread": 0.30769236419296325
+     },
+     {
+      "grid_ctas": 128,
+      "kib_per_cta": 1024,
+      "relative_spread": 0.1104399566015949
+     },
+     {
+      "grid_ctas": 128,
+      "kib_per_cta": 1280,
+      "relative_spread": 0.1335740358111026
+     },
+     {
+      "grid_ctas": 128,
+      "kib_per_cta": 3584,
+      "relative_spread": 0.13176946796055494
+     },
+     {
+      "grid_ctas": 128,
+      "kib_per_cta": 8192,
+      "relative_spread": 0.16927115068942855
+     },
+     {
+      "grid_ctas": 132,
+      "kib_per_cta": 256,
+      "relative_spread": 0.2479108635097493
+     },
+     {
+      "grid_ctas": 132,
+      "kib_per_cta": 384,
+      "relative_spread": 0.2784553303826645
+     },
+     {
+      "grid_ctas": 132,
+      "kib_per_cta": 512,
+      "relative_spread": 0.12737924929633743
+     },
+     {
+      "grid_ctas": 132,
+      "kib_per_cta": 1536,
+      "relative_spread": 0.12302064701924766
+     },
+     {
+      "grid_ctas": 132,
+      "kib_per_cta": 1792,
+      "relative_spread": 0.10171309385517442
+     }
+    ],
+    "gpu_identity": "NVIDIA H200, 620.70.06, 1980 MHz\n",
+    "grids": [
+     32,
+     48,
+     56,
+     64,
+     96,
+     100,
+     112,
+     128,
+     132
+    ],
+    "in_flight_bytes_per_cta": 65536,
+    "kib_per_cta": [
+     256,
+     384,
+     512,
+     768,
+     1024,
+     1280,
+     1536,
+     1792,
+     2048,
+     2560,
+     3072,
+     3584,
+     4096,
+     5120,
+     6144,
+     7168,
+     8192,
+     10240,
+     12288,
+     14336,
+     16384
+    ],
+    "outstanding_loads_per_thread": 32,
+    "path": "ramp_128t.json",
+    "sha256": "68a79b9daecaea3671938eee521d58b6df093fb63797ff7c8e27643a19a6ec46",
+    "threads_per_cta": 128,
+    "timing": {
+     "completed_at": "2026-12-06T09:23:12+0000",
+     "started_at": "2026-12-06T09:22:54+0000"
+    },
+    "trials": 9
+   },
+   {
+    "clock_gate": {
+     "accepted": [
+      {
+       "all_sm_clock_mhz_min": 345,
+       "attempt": 0,
+       "busy_samples": 4,
+       "busy_sm_clock_mhz_max": 1980,
+       "busy_sm_clock_mhz_median": 1980.0,
+       "busy_sm_clock_mhz_min": 1980,
+       "clock_log": "ramp_grid32.attempt0.clock.csv",
+       "grid": 32,
+       "samples": 25
+      },
+      {
+       "all_sm_clock_mhz_min": 555,
+       "attempt": 0,
+       "busy_samples": 4,
+       "busy_sm_clock_mhz_max": 1980,
+       "busy_sm_clock_mhz_median": 1980.0,
+       "busy_sm_clock_mhz_min": 1980,
+       "clock_log": "ramp_grid48.attempt0.clock.csv",
+       "grid": 48,
+       "samples": 16
+      },
+      {
+       "all_sm_clock_mhz_min": 495,
+       "attempt": 0,
+       "busy_samples": 4,
+       "busy_sm_clock_mhz_max": 1980,
+       "busy_sm_clock_mhz_median": 1980.0,
+       "busy_sm_clock_mhz_min": 1980,
+       "clock_log": "ramp_grid56.attempt0.clock.csv",
+       "grid": 56,
+       "samples": 18
+      },
+      {
+       "all_sm_clock_mhz_min": 615,
+       "attempt": 0,
+       "busy_samples": 4,
+       "busy_sm_clock_mhz_max": 1980,
+       "busy_sm_clock_mhz_median": 1980.0,
+       "busy_sm_clock_mhz_min": 1980,
+       "clock_log": "ramp_grid64.attempt0.clock.csv",
+       "grid": 64,
+       "samples": 17
+      },
+      {
+       "all_sm_clock_mhz_min": 630,
+       "attempt": 0,
+       "busy_samples": 4,
+       "busy_sm_clock_mhz_max": 1980,
+       "busy_sm_clock_mhz_median": 1980.0,
+       "busy_sm_clock_mhz_min": 1980,
+       "clock_log": "ramp_grid96.attempt0.clock.csv",
+       "grid": 96,
+       "samples": 16
+      },
+      {
+       "all_sm_clock_mhz_min": 705,
+       "attempt": 0,
+       "busy_samples": 3,
+       "busy_sm_clock_mhz_max": 1980,
+       "busy_sm_clock_mhz_median": 1980,
+       "busy_sm_clock_mhz_min": 1980,
+       "clock_log": "ramp_grid100.attempt0.clock.csv",
+       "grid": 100,
+       "samples": 16
+      },
+      {
+       "all_sm_clock_mhz_min": 705,
+       "attempt": 0,
+       "busy_samples": 7,
+       "busy_sm_clock_mhz_max": 1980,
+       "busy_sm_clock_mhz_median": 1980,
+       "busy_sm_clock_mhz_min": 1980,
+       "clock_log": "ramp_grid112.attempt0.clock.csv",
+       "grid": 112,
+       "samples": 16
+      },
+      {
+       "all_sm_clock_mhz_min": 750,
+       "attempt": 0,
+       "busy_samples": 4,
+       "busy_sm_clock_mhz_max": 1980,
+       "busy_sm_clock_mhz_median": 1980.0,
+       "busy_sm_clock_mhz_min": 1980,
+       "clock_log": "ramp_grid128.attempt0.clock.csv",
+       "grid": 128,
+       "samples": 17
+      },
+      {
+       "all_sm_clock_mhz_min": 795,
+       "attempt": 0,
+       "busy_samples": 4,
+       "busy_sm_clock_mhz_max": 1980,
+       "busy_sm_clock_mhz_median": 1980.0,
+       "busy_sm_clock_mhz_min": 1980,
+       "clock_log": "ramp_grid132.attempt0.clock.csv",
+       "grid": 132,
+       "samples": 18
+      }
+     ],
+     "rejected": []
+    },
+    "device_state": {
+     "after": {
+      "gpu_utilization_pct": 0,
+      "index": 0,
+      "memory_clock_mhz": 3201,
+      "memory_used_mib": 8,
+      "name": "NVIDIA H200",
+      "pci_bus_id": "00000000:C0:00.0",
+      "sm_clock_mhz": 1980,
+      "uuid": "GPU-b074f80f-e7b3-c143-e396-2bc169a64dfc"
+     },
+     "before": {
+      "gpu_utilization_pct": 0,
+      "index": 0,
+      "memory_clock_mhz": 3201,
+      "memory_used_mib": 8,
+      "name": "NVIDIA H200",
+      "pci_bus_id": "00000000:C0:00.0",
+      "sm_clock_mhz": 345,
+      "uuid": "GPU-b074f80f-e7b3-c143-e396-2bc169a64dfc"
+     }
+    },
+    "excluded_unstable_cells": [
+     {
+      "grid_ctas": 32,
+      "kib_per_cta": 256,
+      "relative_spread": 0.19920318725099603
+     },
+     {
+      "grid_ctas": 32,
+      "kib_per_cta": 512,
+      "relative_spread": 0.15254237288135594
+     },
+     {
+      "grid_ctas": 48,
+      "kib_per_cta": 256,
+      "relative_spread": 0.16666666666666677
+     },
+     {
+      "grid_ctas": 56,
+      "kib_per_cta": 256,
+      "relative_spread": 0.15444015444015444
+     },
+     {
+      "grid_ctas": 64,
+      "kib_per_cta": 256,
+      "relative_spread": 0.155893536121673
+     },
+     {
+      "grid_ctas": 64,
+      "kib_per_cta": 2048,
+      "relative_spread": 0.16842956243822307
+     },
+     {
+      "grid_ctas": 96,
+      "kib_per_cta": 256,
+      "relative_spread": 0.45454545454545453
+     },
+     {
+      "grid_ctas": 96,
+      "kib_per_cta": 384,
+      "relative_spread": 0.14076246334310852
+     },
+     {
+      "grid_ctas": 96,
+      "kib_per_cta": 512,
+      "relative_spread": 0.1232876712328767
+     },
+     {
+      "grid_ctas": 100,
+      "kib_per_cta": 256,
+      "relative_spread": 0.18213058419243985
+     },
+     {
+      "grid_ctas": 100,
+      "kib_per_cta": 384,
+      "relative_spread": 0.9487950865963856
+     },
+     {
+      "grid_ctas": 100,
+      "kib_per_cta": 1024,
+      "relative_spread": 0.231351385135135
+     },
+     {
+      "grid_ctas": 112,
+      "kib_per_cta": 256,
+      "relative_spread": 0.12251655629139073
+     },
+     {
+      "grid_ctas": 128,
+      "kib_per_cta": 256,
+      "relative_spread": 0.12923076923076923
+     },
+     {
+      "grid_ctas": 128,
+      "kib_per_cta": 384,
+      "relative_spread": 0.1630170316301703
+     },
+     {
+      "grid_ctas": 128,
+      "kib_per_cta": 768,
+      "relative_spread": 0.13725490196078433
+     },
+     {
+      "grid_ctas": 132,
+      "kib_per_cta": 256,
+      "relative_spread": 0.14953271028037382
+     },
+     {
+      "grid_ctas": 132,
+      "kib_per_cta": 384,
+      "relative_spread": 0.11496746203904555
+     },
+     {
+      "grid_ctas": 132,
+      "kib_per_cta": 1024,
+      "relative_spread": 0.2989778348322464
+     }
+    ],
+    "gpu_identity": "NVIDIA H200, 620.70.06, 1980 MHz\n",
+    "grids": [
+     32,
+     48,
+     56,
+     64,
+     96,
+     100,
+     112,
+     128,
+     132
+    ],
+    "in_flight_bytes_per_cta": 61440,
+    "kib_per_cta": [
+     256,
+     384,
+     512,
+     768,
+     1024,
+     1280,
+     1536,
+     1792,
+     2048,
+     2560,
+     3072,
+     3584,
+     4096,
+     5120,
+     6144,
+     7168,
+     8192,
+     10240,
+     12288,
+     14336,
+     16384
+    ],
+    "outstanding_loads_per_thread": 10,
+    "path": "ramp_384t.json",
+    "sha256": "d142f0d118f4336d69801f123730eb831dc11ae93212fb74d8ba1a8a826e4dec",
+    "threads_per_cta": 384,
+    "timing": {
+     "completed_at": "2026-12-06T09:15:08+0000",
+     "started_at": "2026-12-06T09:14:49+0000"
+    },
+    "trials": 9
+   }
+  ],
+  "converter_sha256": "d6d17de0764948b9fad3b2a08376f74d0758d725fbc8ace37c51fb1345682d15",
+  "probe_source_path": "microbench/nvidia_h200/memory/dram/dram_finite_stream_ramp.cu",
+  "runner_path": "microbench/nvidia_h200/memory/dram/dram_finite_stream_ramp_threads_modal_runner.py"
+ },
+ "schema": "dram_finite_read_stream_ramp_reference_v2_threaded",
+ "scope": {
+  "bytes_per_cta": [
+   393216,
+   524288,
+   786432,
+   1048576,
+   1310720,
+   1572864,
+   1835008,
+   2097152,
+   2621440,
+   3145728,
+   3670016,
+   4194304,
+   5242880,
+   6291456,
+   7340032,
+   8388608,
+   10485760,
+   12582912,
+   14680064,
+   16777216
+  ],
+  "grids": [
+   56,
+   64,
+   96,
+   100,
+   112,
+   128,
+   132
+  ],
+  "in_flight_bytes_per_cta_by_threads": {
+   "128": 65536,
+   "384": 61440
+  },
+  "load_instruction": "ld.global.cg.v4.u32",
+  "probe": "one finite contiguous read stream per CTA, PROBE_BATCH outstanding 16-byte vector loads issued before any is consumed",
+  "threads_per_cta_axis": [
+   128,
+   384
+  ],
+  "timer_domain": "cuda_event_gpu_timeline"
+ }
+}

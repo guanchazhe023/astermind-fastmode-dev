@@ -1,0 +1,14 @@
+{
+  "service": "dsv4_e256_softplus_source_body",
+  "request_size_unit": "one_warp_ctas_per_sm",
+  "service_time_unit": "ns_per_request_per_sm",
+  "lookup_policy": "exact_only",
+  "production_or_evaluation_duration_consumed": false,
+  "service_time_ns_by_request_size": {
+    "1": 341.0,
+    "3": 379.0,
+    "4": 374.0
+  },
+  "derivation": "microbench/nvidia_h200/references/dsv4_router_source_body_sm90.json",
+  "scope": "Independent 32-minus-0 softplus source-body differential; request sizes one, three and four derive from grids 1, 384 and 512; grid132 validates one CTA per SM"
+}

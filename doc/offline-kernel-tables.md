@@ -1,5 +1,7 @@
 # 用 Detail 离线采样，在 Fast Mode 按算子查表
 
+> 历史记录。旧整批复用与离线估时表的配置已移除，当前运行入口见[执行说明](detail-acceleration.md)。
+
 在需要查表的 Cell 中设置以下两项，同时在场景顶层使用 `compute_mode="fast_mode"`。没有表的 Cell 保留原有的 Fast 路径。对照组设置 `compute_mode="detail_mode"` 并省略表及相关策略。
 
 ```json
