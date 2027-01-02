@@ -83,6 +83,45 @@ class SysPrismDetailTests(TestCase):
             if plan.calls[key].transfer.operation == "all_gatherv":
                 self.assertFalse(any(matrix[1]))
 
+    def test_wide_ep_lane_dispatch_on_v4_pro(self):
+        # TP8 stays on one satellite. Each DP collective uses one rank from
+        # each satellite in the current pipeline stage, including idle ranks.
+        for dp, prompts in ((2, (14,)), (4, (14, 13, 12, 11))):
+            cfg = MidlayerCellConfig(
+                ROOT, model_file="configs/model/deepseek-v4-pro.json",
+                hardware_file="configs/hardware/nvidia_h200.yaml", hardware_id="nvidia_h200",
+                tensor_parallel_size=8, pipeline_parallel_size=4, data_parallel_size=dp,
+                enable_expert_parallel=True, expert_routing_seed=42, scheduler_adapter="vllm_0_30",
+                sysprism_detail=True, kv_block_size_tokens=256, max_model_len=4096,
+                max_batched_tokens=512, max_requests=4, num_kv_blocks=64)
+            execution = create_midlayer_runtime(cfg, with_scheduler=False)[1]
+            owners = {("main", rank): rank // 8 for rank in range(dp * 32)}
+            for i in (0, 1):
+                with self.subTest(dp=dp, step=i):
+                    rows = tuple(ScheduledRequest(
+                        f"r{rank}", "decode" if i else "prefill", 0 if i else length, i,
+                        computed_tokens=length * i, raw_model_output_tokens=1, data_parallel_rank=rank)
+                        for rank, length in enumerate(prompts))
+                    schedule = ScheduleStep(f"main:vllm:{i}", "main", rows, attention_kv_layout="mla")
+                    step = SimpleNamespace(schedule=schedule, embedding_token_ids=(42,) * schedule.token_count,
+                                           kv_cache_events=(), model_source_inputs=None)
+                    plan = prepare_scheduled_step(execution, step, prompts, owners=owners)
+                    stats = execution.sysprism_detail.stats
+                    self.assertEqual(stats["legacy_batches"], 0, stats)
+                    self.assertEqual(stats["sysprism_batches"], i + 1)
+                    self.assertIsInstance(plan, TimedPlan)
+                    self.assertEqual(len(plan.routed), execution.model.num_hidden_layers * 8 * 4)
+                    for name, matrix in plan.routed.items():
+                        self.assertIsNone(plan.calls[name].duration)
+                        self.assertEqual(len(matrix), dp)
+                        self.assertTrue(all(len(row) == dp and row[k] == 0 for k, row in enumerate(matrix)))
+                        if name.endswith("dispatch-hidden"):
+                            self.assertEqual(tuple(zip(*matrix)), plan.routed[name.replace("dispatch-hidden", "combine")])
+                            if dp == 2:
+                                self.assertFalse(any(matrix[1]))
+                    self.assertTrue(any(any(row) for matrix in plan.routed.values() for row in matrix))
+                    del plan
+
     def test_standalone_two_step_durations(self):
         # Independent dev execute_step, eager BF16, H200, 14-token prompt.
         for tp, pp, ep, count, seconds in (

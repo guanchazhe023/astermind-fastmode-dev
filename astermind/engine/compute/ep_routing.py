@@ -46,7 +46,9 @@ def direct_ep_matrices(calls, execution, pool_name, step_id, *, replica_tokens=N
                 raise ValueError("Direct WideEP found multiple experts for the same invocation and rank")
         elif (transfer is not None and transfer.operation in ("all_gatherv", "reduce_scatterv")
                 and source.attributes.get("collective_group") in ("expert", "data")
-                and len(transfer.participants) == parallel.expert_parallel_size):
+                and (len(transfer.participants) == parallel.expert_parallel_size
+                     or (source.attributes["collective_group"] == "data"
+                         and len(transfer.participants) == parallel.data_parallel_size))):
             match = _TRANSFER.fullmatch(source.node_id)
             if match and (match["role"] != "combine" or "moe_invocation_id" in source.attributes):
                 group = (match["prefix"], match["ordinal"])
@@ -54,7 +56,9 @@ def direct_ep_matrices(calls, execution, pool_name, step_id, *, replica_tokens=N
                     raise ValueError("Direct WideEP found duplicate transfer roles")
                 transfers[group][match["role"]] = (call, source.attributes)
 
-    result, route_cache, completed_invocations = {}, {}, set()
+    result, route_cache = {}, {}
+    covered = defaultdict(set)
+    split_dispatch = False
     model = execution.model
     model_identity = model.expert_routing_assumption_semantics_sha256 or model.config_sha256
     for roles in transfers.values():
@@ -66,22 +70,33 @@ def direct_ep_matrices(calls, execution, pool_name, step_id, *, replica_tokens=N
         invocation = combine_attrs["moe_invocation_id"]
         ranks = combine.kernel_spec.transfer.participants
         by_rank = expert_calls[invocation]
-        if by_rank.keys() != set(ranks) or invocation in completed_invocations:
-            raise ValueError("Direct WideEP requires every expert owner and one combine per invocation")
-        completed_invocations.add(invocation)
-
+        if (not ranks or len(set(ranks)) != len(ranks) or not set(ranks).issubset(by_rank)
+                or covered[invocation].intersection(ranks)):
+            raise ValueError("Direct WideEP requires one combine per expert owner")
+        covered[invocation].update(ranks)
         source = by_rank[ranks[0]].attributes
         provenance = source["routing_provenance"]
         expected = source["tokens_per_expert"]
-        owners = _expert_owners(by_rank, ranks, expected, provenance["record_sha256"])
         layer = provenance["layer_index"]
         if provenance["source_kind"] != "explicit_assumption" or provenance["step_id"] != step_id:
             raise NotImplementedError("Direct WideEP requires the current step's seeded per-token routing")
         stage = (pool.parallel_plan.layer_to_pipeline_stage[layer] if layer is not None
                  else pool.parallel_plan.config.pipeline_parallel_size - 1)
         seed_ranks = pool.physical_ranks_for_pipeline_stage(stage)
-        if set(seed_ranks) != set(ranks):
+        if by_rank.keys() != set(seed_ranks):
             raise ValueError("Direct WideEP transfer disagrees with the source expert group")
+        # Without sequence parallelism each TP lane sees the same DP tokens.
+        # Resolve expert ownership over the whole stage, then deliver each
+        # token only on lanes containing one of its destination experts.
+        split = len(ranks) != len(seed_ranks)
+        if split:
+            tp = parallel.tensor_parallel_size
+            lanes = {pool.logical_rank_for_physical_rank(r) % tp for r in ranks}
+            if (len(lanes) != 1 or len(ranks) != parallel.data_parallel_size
+                    or combine_attrs["collective_group"] != "data"):
+                raise ValueError("Direct WideEP expects a complete data group on one TP lane")
+            split_dispatch = True
+        owners = _expert_owners(by_rank, seed_ranks if split else ranks, expected, provenance["record_sha256"])
 
         rows = combine_attrs["symbolic_variable_rows"]
         valid = rows if replica_tokens is None else _request_rows(pool, ranks, rows, replica_tokens)
@@ -99,7 +114,9 @@ def direct_ep_matrices(calls, execution, pool_name, step_id, *, replica_tokens=N
             expert_parallel_size=parallel.expert_parallel_size, expert_rank_group=seed_ranks,
             expert_placement_strategy="linear",
         )
-        key = (routing_id, owners, routed_rows, valid)
+        # Each DP token stream is replicated across the TP lanes. Count
+        # destinations once per stage, then project onto each lane below.
+        key = (routing_id, owners, routed_rows, valid, split)
         if key not in route_cache:
             routes = _iter_seeded_expert_routes(
                 tokens, model.num_experts, topk, source_id=provenance["source_id"],
@@ -107,9 +124,14 @@ def direct_ep_matrices(calls, execution, pool_name, step_id, *, replica_tokens=N
                 distribution=provenance["distribution"], hot_expert_count=provenance["hot_expert_count"],
                 hot_expert_weight=provenance["hot_expert_weight"],
             )
-            matrix, counts = _token_matrix(routes, routed_rows, owners, valid)
+            matrix, counts = _token_matrix(routes, routed_rows, owners, valid,
+                                           stage_width=len(seed_ranks) if split else None)
             route_cache[key] = matrix, counts
         matrix, counts = route_cache[key]
+        if split:
+            columns = tuple(seed_ranks.index(rank) for rank in ranks)
+            matrix = tuple(tuple(0 if src == dst else row[col] for dst, col in enumerate(columns))
+                           for src, row in enumerate(matrix))
         if counts != expected:
             raise ValueError("Direct WideEP token routes disagree with the predicted expert counts")
 
@@ -121,14 +143,18 @@ def direct_ep_matrices(calls, execution, pool_name, step_id, *, replica_tokens=N
             if (transfer.operation != operation or transfer.participants != ranks or extra or not row_bytes
                     or transfer.partition_bytes != tuple(count * row_bytes for count in rows)):
                 raise ValueError(f"Unexpected Direct WideEP transfer contract: {call.call_id}")
-            if templates is not None:
+            if templates is not None and not split:
                 # Cache only the validated physical partition and ownership.
                 # The per-token routing ID and byte matrix belong to this step.
                 templates[call.call_id] = (seed_ranks, tokens, routed_rows, owners,
                                            valid, returning, row_bytes)
             flow = zip(*matrix) if returning else matrix
             result[call.call_id] = tuple(tuple(count * row_bytes for count in row) for row in flow)
-    if completed_invocations != expert_calls.keys() or not result:
+    if templates is not None and split_dispatch:
+        # The template format has only one transfer group per invocation.
+        templates.clear()
+    if (not result or covered.keys() != expert_calls.keys()
+            or any(covered[key] != group.keys() for key, group in expert_calls.items())):
         raise NotImplementedError("Direct WideEP requires a source plan with explicit dispatch and combine")
     return result
 
@@ -167,14 +193,15 @@ def _request_rows(pool, ranks, rows, replica_tokens):
     return tuple(valid_by_rank[rank] for rank in ranks)
 
 
-def _token_matrix(routes, rows, owners, valid_rows):
-    """Count one transfer per token and selected remote rank."""
+def _token_matrix(routes, rows, owners, valid_rows, *, stage_width=None):
+    """Count once per token and owner. For TP lanes, strip local traffic after projection."""
     counts = Counter()
-    matrix = [[0] * len(rows) for _ in rows]
+    matrix = [[0] * (stage_width or len(rows)) for _ in rows]
     for source, (count, valid) in enumerate(zip(rows, valid_rows, strict=True)):
         for offset, selected in enumerate(islice(routes, count)):
             counts.update(selected)
             if offset < valid:
-                for destination in {owners[expert] for expert in selected} - {source}:
-                    matrix[source][destination] += 1
+                for destination in {owners[expert] for expert in selected}:
+                    if stage_width is not None or source != destination:
+                        matrix[source][destination] += 1
     return matrix, tuple(counts[expert] for expert in range(len(owners)))
